@@ -98,17 +98,19 @@ function listaFiltrada(){
 window.vConversas = function(){
   if(!window.sb) return `<div class="head"><div><h1>Conversas</h1><p>O WhatsApp aparece aqui quando o sistema estiver no servidor próprio, com login.</p></div></div>`;
   if(!WA.carregado){ carregar(); return `<div class="head"><div><h1>Conversas</h1><p>Carregando…</p></div></div>`; }
-  if(!WA.contas.length) return `<div class="head"><div><h1>Conversas</h1><p>Nenhum número de WhatsApp ligado a esta empresa ainda. O master cadastra em Empresa › WhatsApp.</p></div></div>`;
+  if(!WA.contas.length) return souMaster()
+    ? `${CSS}<div class="head"><div><h1>Conversas</h1><p>Cadastre o número de WhatsApp da empresa para começar.</p></div></div><div class="wa wa-so"><section class="wa-chat">${telaConfig()}</section></div>`
+    : `<div class="head"><div><h1>Conversas</h1><p>Nenhum número de WhatsApp ligado a esta empresa ainda. Peça ao master para configurar.</p></div></div>`;
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions"><button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+    <div class="actions">${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
   <div class="wa">
     <aside class="wa-lista">
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
-    <section class="wa-chat">${WA.nova ? telaNova() : WA.sel ? telaChat() : `<p class="wa-vazio">Escolha uma conversa à esquerda.</p>`}</section>
+    <section class="wa-chat">${WA.config ? telaConfig() : WA.nova ? telaNova() : WA.sel ? telaChat() : `<p class="wa-vazio">Escolha uma conversa à esquerda.</p>`}</section>
   </div>`;
 };
 
@@ -167,8 +169,53 @@ function telaNova(){
   <footer class="wa-rodape">${formModelo(n.conta_id)}</footer>`;
 }
 
+/* ---------- configuração (só master) ---------- */
+const souMaster = () => !!(window.pode && window.pode('master','ver'));
+const urlWebhook = () => ((window.sb && sb.supabaseUrl) || 'https://SEU-PROJETO.supabase.co') + '/functions/v1/whatsapp-webhook';
+const campoConta = (c, k, rot, dica, tipo) => `<label>${rot}<input name="${k}" type="${tipo||'text'}" value="${esc(c[k]||'')}" placeholder="${esc(dica||'')}" autocomplete="off"></label>`;
+function cartaoConta(c){
+  const nModelos = WA.templates.filter(t => t.conta_id === c.id).length;
+  return `<div class="wa-conta" data-id="${c.id||''}"><h3>${c.id ? esc(c.nome + ' · ' + (c.numero_exibicao||'')) : 'Novo número'}</h3>
+    <div class="wa-grade">${campoConta(c,'nome','Nome','Comercial')}${campoConta(c,'numero_exibicao','Número (para exibir)','+55 31 99999-9999')}
+    ${campoConta(c,'phone_number_id','Identificação do número de telefone','só números, da Meta')}${campoConta(c,'waba_id','Identificação da conta do WhatsApp Business','só números, da Meta')}
+    <label>Token permanente da Meta<input name="token" type="password" value="" placeholder="${c.id ? 'deixe em branco para manter o atual' : 'cole aqui (fica guardado no cofre)'}" autocomplete="new-password"></label></div>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-salvar-conta">Salvar</button>
+    ${c.id ? `<button class="btn" data-act="wa-buscar-modelos">Buscar modelos na Meta</button><small>${nModelos} ${nModelos===1?'modelo aprovado':'modelos aprovados'}</small>` : ''}</div></div>`;
+}
+function telaConfig(){
+  return `<header class="wa-topo"><div><b>Configurar WhatsApp</b><small>Só o master vê esta tela.</small></div>${WA.contas.length ? `<div class="wa-acoes"><button class="btn" data-act="wa-config">Voltar às conversas</button></div>` : ''}</header>
+  <div class="wa-msgs wa-cfg">
+    <div class="wa-faixa">Na Meta (developers.facebook.com › seu app › WhatsApp › Configuração), use este endereço de webhook e assine o campo <b>messages</b>:<br><code>${esc(urlWebhook())}</code></div>
+    ${WA.contas.map(cartaoConta).join('')}${cartaoConta({nome:'WhatsApp'})}
+    <p class="wa-nota">O token vai direto para o cofre do servidor e não aparece mais em nenhuma tela. Não mande o token por chat ou e-mail.</p></div>`;
+}
+async function salvarConta(box){
+  const v = k => (box.querySelector(`[name=${k}]`).value || '').trim();
+  const id = box.dataset.id; const dados = { nome: v('nome') || 'WhatsApp', numero_exibicao: v('numero_exibicao'),
+    phone_number_id: v('phone_number_id').replace(/\D/g,''), waba_id: v('waba_id').replace(/\D/g,'') || null };
+  if(!dados.phone_number_id) return aviso('Preencha a identificação do número de telefone.', true);
+  const cols = 'id,nome,phone_number_id,waba_id,numero_exibicao,ativa';
+  const r = id ? await sb.from('wa_contas').update(dados).eq('id', id).select(cols).single()
+               : await sb.from('wa_contas').insert(dados).select(cols).single();
+  if(r.error) return aviso(/duplicate|unique/i.test(r.error.message) ? 'Este número já está cadastrado.' : r.error.message, true);
+  const tk = v('token');
+  if(tk){ const t = await sb.rpc('wa_salvar_token', { p_conta: r.data.id, p_token: tk }); if(t.error) return aviso('Número salvo, mas o token não: ' + t.error.message, true); }
+  const i = WA.contas.findIndex(c => c.id === r.data.id); if(i >= 0) WA.contas[i] = r.data; else WA.contas.push(r.data);
+  aviso(tk ? 'Número e token salvos.' : 'Número salvo.'); redesenha();
+}
+
 /* ---------- cliques ---------- */
 window.WA_ACTS = {
+  'wa-config': () => { WA.config = !WA.config; WA.nova = null; redesenha(); },
+  'wa-salvar-conta': el => salvarConta(el.closest('.wa-conta')),
+  'wa-buscar-modelos': async el => { const id = el.closest('.wa-conta').dataset.id; el.disabled = true;
+    try { const { data, error } = await sb.functions.invoke('whatsapp-modelos', { body: { conta_id: id } });
+      let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
+      if(msg) return aviso(msg, true);
+      const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
+      if(!tp.error) WA.templates = tp.data;
+      aviso(`${data.total} modelos encontrados, ${data.aprovados} aprovados.`); redesenha();
+    } finally { el.disabled = false; } },
   'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
   'wa-abrir': el => abrir(el.dataset.id),
   'wa-nova': () => { WA.nova = { conta_id: WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
@@ -247,6 +294,10 @@ const CSS = `<style>
 .wa-modelo{display:flex;flex-direction:column;gap:6px}.wa-modelo .prev{margin:0;font-size:13px;color:var(--muted,#5a6576);white-space:pre-wrap}
 .wa-vazio{color:var(--muted,#5a6576);text-align:center;padding:30px 10px;margin:auto}
 .lnk{background:none;border:0;color:var(--accent,#2747b8);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.wa.wa-so{grid-template-columns:1fr}.wa-cfg{gap:14px}.wa-cfg code{word-break:break-all;user-select:all}
+.wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}
 @media (max-width:760px){.wa{grid-template-columns:1fr;height:auto}.wa-lista{max-height:40vh;border-right:0;border-bottom:1px solid var(--line,#dce1e9)}.wa-chat{min-height:60vh}.wa-b{max-width:88%}}
 </style>`;
 })();
