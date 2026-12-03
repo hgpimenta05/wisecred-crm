@@ -1,0 +1,252 @@
+/* =====================================================================
+   Wisecred CRM — tela "Conversas" (WhatsApp oficial)
+   Encaixe no CRM: rota 'conversas' -> vConversas(); cliques data-act -> WA_ACTS.
+   Usa do CRM: h(), render(), toast(), S.clientes, S.propostas, S.meLogin.
+   Usa do adaptador: window.sb (supabase-js já logado).
+   ===================================================================== */
+(function(){
+const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
+  carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false };
+
+const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
+const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
+const redesenha = () => window.render && window.render();
+const st = () => window.S || {};
+const eu = () => (st().meLogin || '').toLowerCase();
+const fone = w => { const d = String(w||'').replace(/\D/g,''); let n = d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
+  if(n.length === 10 && /[6-9]/.test(n[2])) n = n.slice(0,2) + '9' + n.slice(2); // a Meta às vezes omite o 9 do celular
+  return n.length === 11 ? `(${n.slice(0,2)}) ${n.slice(2,7)}-${n.slice(7)}` : n.length === 10 ? `(${n.slice(0,2)}) ${n.slice(2,6)}-${n.slice(6)}` : d; };
+const hora = iso => { if(!iso) return ''; const d = new Date(iso), hoje = new Date();
+  return d.toDateString() === hoje.toDateString() ? d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}); };
+const janelaAberta = c => c.ultima_entrada_em && (Date.now() - new Date(c.ultima_entrada_em).getTime()) < 24*3600e3;
+const restaJanela = c => { const ms = new Date(c.ultima_entrada_em).getTime() + 24*3600e3 - Date.now(); const hh = Math.floor(ms/3600e3), mm = Math.floor(ms%3600e3/60e3); return hh ? `${hh}h${String(mm).padStart(2,'0')}` : `${mm} min`; };
+const nomeConv = c => { const cli = c.cliente_id && st().clientes && st().clientes[c.cliente_id]; return (cli && cli.nome) || c.nome_contato || fone(c.wa_id); };
+const ICONE_ST = { enviando:'🕓', sent:'✓', delivered:'✓✓', read:'<b style="color:#2b8be6">✓✓</b>', failed:'<b style="color:var(--bad,#b8322b)">!</b>' };
+
+/* ---------- carregar e tempo real ---------- */
+async function carregar(){
+  if(WA.carregando || !window.sb) return; WA.carregando = true;
+  try {
+    const [ct, cv, tp] = await Promise.all([
+      sb.from('wa_contas').select('id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome'),
+      sb.from('wa_conversas').select('*').order('ultima_msg_em', {ascending:false, nullsFirst:false}).limit(300),
+      sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome'),
+    ]);
+    for(const r of [ct,cv,tp]) if(r.error) throw r.error;
+    WA.contas = ct.data; WA.conversas = cv.data; WA.templates = tp.data; WA.carregado = true;
+    assinar();
+  } catch(e){ aviso('Não foi possível carregar as conversas: ' + (e.message||e), true); }
+  WA.carregando = false; redesenha();
+}
+function assinar(){
+  if(WA.canal || !sb.channel) return;
+  WA.canal = sb.channel('wa-tela')
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_conversas'}, ({new:n, eventType}) => {
+      if(eventType === 'DELETE') return;
+      const i = WA.conversas.findIndex(c => c.id === n.id); if(i >= 0) WA.conversas[i] = n; else WA.conversas.unshift(n);
+      WA.conversas.sort((a,b) => (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''));
+      if(n.id === WA.sel && n.nao_lidas > 0 && document.hasFocus()) sb.rpc('wa_marcar_lida', {p_conversa:n.id});
+      redesenha();
+    })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_mensagens'}, ({new:m}) => {
+      const lista = WA.msgs[m.conversa_id]; if(!lista) return;
+      const i = lista.findIndex(x => x.id === m.id); if(i >= 0) lista[i] = m; else lista.push(m);
+      redesenha(); rolarFim();
+    })
+    .subscribe();
+}
+async function abrir(id){
+  WA.sel = id; WA.nova = null; redesenha();
+  const r = await sb.from('wa_mensagens').select('*').eq('conversa_id', id).order('criado_em').limit(500);
+  if(r.error) return aviso(r.error.message, true);
+  WA.msgs[id] = r.data; redesenha(); rolarFim();
+  const c = WA.conversas.find(x => x.id === id); if(c && c.nao_lidas){ c.nao_lidas = 0; sb.rpc('wa_marcar_lida', {p_conversa:id}); }
+}
+const rolarFim = () => requestAnimationFrame(() => { const el = document.querySelector('.wa-msgs'); if(el) el.scrollTop = el.scrollHeight; });
+
+/* ---------- envio ---------- */
+async function enviar(corpo){
+  if(WA.enviando) return; WA.enviando = true; redesenha();
+  try {
+    const { data, error } = await sb.functions.invoke('whatsapp-enviar', { body: corpo });
+    let msg = data && data.erro;
+    if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
+    if(msg) aviso(msg, true);
+    return data && data.ok ? data : null;
+  } finally { WA.enviando = false; redesenha(); }
+}
+async function atualizar(id, campos){
+  const r = await sb.from('wa_conversas').update(campos).eq('id', id).select().single();
+  if(r.error) return aviso(r.error.message, true);
+  const i = WA.conversas.findIndex(c => c.id === id); if(i >= 0) WA.conversas[i] = r.data; redesenha();
+}
+
+/* ---------- tela ---------- */
+const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['encerradas','Encerradas']];
+function listaFiltrada(){
+  const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
+  return WA.conversas.filter(c => {
+    if(WA.filtro === 'encerradas' ? c.status !== 'encerrada' : c.status === 'encerrada') return false;
+    if(WA.filtro === 'minhas' && c.atendente !== eu()) return false;
+    if(WA.filtro === 'fila' && c.atendente) return false;
+    if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
+    if(q && !nomeConv(c).toLowerCase().includes(q) && !(qd && c.wa_id.includes(qd))) return false;
+    return true;
+  });
+}
+
+window.vConversas = function(){
+  if(!window.sb) return `<div class="head"><div><h1>Conversas</h1><p>O WhatsApp aparece aqui quando o sistema estiver no servidor próprio, com login.</p></div></div>`;
+  if(!WA.carregado){ carregar(); return `<div class="head"><div><h1>Conversas</h1><p>Carregando…</p></div></div>`; }
+  if(!WA.contas.length) return `<div class="head"><div><h1>Conversas</h1><p>Nenhum número de WhatsApp ligado a esta empresa ainda. O master cadastra em Empresa › WhatsApp.</p></div></div>`;
+  const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
+  return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
+    <div class="actions"><button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  <div class="wa">
+    <aside class="wa-lista">
+      <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
+      <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
+      <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
+    </aside>
+    <section class="wa-chat">${WA.nova ? telaNova() : WA.sel ? telaChat() : `<p class="wa-vazio">Escolha uma conversa à esquerda.</p>`}</section>
+  </div>`;
+};
+
+const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
+  <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
+  <span class="tx"><b>${esc(nomeConv(c))}</b><small>${esc(c.ultima_msg_texto || '')}</small></span>
+  <span class="mt"><small>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
+
+function telaChat(){
+  const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return '';
+  const msgs = WA.msgs[c.id]; const cli = c.cliente_id && st().clientes && st().clientes[c.cliente_id];
+  const props = Object.values(st().propostas || {}).filter(p => c.cliente_id && p.clienteId === c.cliente_id);
+  const aberta = janelaAberta(c);
+  return `<header class="wa-topo">
+      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}</small></div>
+      <div class="wa-acoes">
+        ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button>`
+              : `<button class="btn" data-act="wa-ligar-cliente">Ligar a um cliente</button>`}
+        ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
+        ${c.atendente === eu() ? '' : `<button class="btn" data-act="wa-assumir">${c.atendente ? 'Transferir para mim' : 'Assumir'}</button>`}
+        ${c.status === 'encerrada' ? `<button class="btn" data-act="wa-status" data-v="aberta">Reabrir</button>` : `<button class="btn" data-act="wa-status" data-v="encerrada">Encerrar</button>`}
+      </div></header>
+    ${c.optout_em ? `<div class="wa-faixa ruim">O cliente pediu para não receber mensagens em ${new Date(c.optout_em).toLocaleDateString('pt-BR')}. Envio bloqueado. <button class="lnk" data-act="wa-optin">Cliente pediu para voltar</button></div>` : ''}
+    <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : msgs.map(balao).join('') || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
+    <footer class="wa-rodape">${c.optout_em ? '' : aberta ? `
+      <div class="wa-janela">Janela de conversa aberta por mais ${restaJanela(c)}</div>
+      <div class="wa-digitar"><textarea rows="2" placeholder="Escreva a mensagem (Enter envia, Shift+Enter quebra linha)" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
+      <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
+      <div class="wa-faixa">Passaram 24h desde a última mensagem do cliente. Pela regra da Meta, só dá para retomar com um modelo aprovado.</div>
+      ${formModelo(c.conta_id)}`}</footer>`;
+}
+
+const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
+  ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? 'Abrir arquivo' : 'Arquivo ainda baixando…'}</button>` : ''}
+  ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
+  <p>${esc(m.texto || '').replace(/\n/g,'<br>')}</p>
+  <small class="h">${m.direcao==='saida' && m.enviado_por ? esc(m.enviado_por.split('@')[0]) + ' · ' : ''}${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
+  ${m.status==='failed' ? `<small class="erro">${esc((m.erro && (m.erro[0]||m.erro).message) || 'Não enviada')}</small>` : ''}</div>`;
+
+function formModelo(contaId){
+  const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === contaId);
+  if(!tps.length) return `<p class="wa-vazio">Nenhum modelo aprovado cadastrado. Crie na Meta (Gerenciador do WhatsApp › Modelos) e sincronize.</p>`;
+  const t = tps.find(x => x.id === WA.tpl.id) || tps[0]; const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length;
+  return `<div class="wa-modelo"><select data-wa-tpl aria-label="Modelo">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.nome)} (${esc(x.categoria||'')})</option>`).join('')}</select>
+    <p class="prev">${esc(t.corpo||'')}</p>
+    ${Array.from({length:n}, (_,i) => `<input placeholder="Variável {{${i+1}}}" data-wa-var="${i}" value="${esc((WA.tpl.vars||[])[i]||'')}">`).join('')}
+    <button class="btn pri" data-act="wa-enviar-modelo" data-tpl="${t.id}"${WA.enviando?' disabled':''}>Enviar modelo</button></div>`;
+}
+
+function telaNova(){
+  const n = WA.nova; const cli = n.cliente_id && st().clientes && st().clientes[n.cliente_id];
+  return `<header class="wa-topo"><div><b>Nova conversa</b><small>${cli ? esc(cli.nome) : 'Digite o número do cliente'}</small></div><div class="wa-acoes"><button class="btn" data-act="wa-cancelar-nova">Cancelar</button></div></header>
+  <div class="wa-msgs"><div class="wa-faixa">A primeira mensagem para quem não falou com a empresa nas últimas 24h precisa ser um modelo aprovado pela Meta. Envie só para quem autorizou o contato (LGPD).</div>
+    ${WA.contas.length > 1 ? `<label>Enviar pelo número<select data-wa-nconta>${WA.contas.map(c => `<option value="${c.id}"${c.id===n.conta_id?' selected':''}>${esc(c.nome + ' · ' + (c.numero_exibicao||''))}</option>`).join('')}</select></label>` : ''}
+    <label>Telefone (com DDD)<input data-wa-nfone value="${esc(n.telefone||'')}" placeholder="(31) 99999-9999"></label></div>
+  <footer class="wa-rodape">${formModelo(n.conta_id)}</footer>`;
+}
+
+/* ---------- cliques ---------- */
+window.WA_ACTS = {
+  'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
+  'wa-abrir': el => abrir(el.dataset.id),
+  'wa-nova': () => { WA.nova = { conta_id: WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
+  // Chamar da ficha do cliente: WA_ACTS['wa-nova-cliente']({dataset:{cli:id, fone:numero}})
+  'wa-nova-cliente': el => { const ex = WA.conversas.find(c => c.cliente_id === el.dataset.cli);
+    if(location.hash !== '#conversas') location.hash = '#conversas';
+    if(ex) return abrir(ex.id);
+    WA.nova = { conta_id: (WA.contas[0]||{}).id, telefone: el.dataset.fone || '', cliente_id: el.dataset.cli }; WA.sel = null; redesenha(); },
+  'wa-cancelar-nova': () => { WA.nova = null; redesenha(); },
+  'wa-enviar': async () => { const c = WA.sel; const t = (WA.rascunho[c]||'').trim(); if(!t) return;
+    const ok = await enviar({ conversa_id:c, texto:t }); if(ok){ WA.rascunho[c] = ''; redesenha(); } },
+  'wa-enviar-modelo': async el => { const t = WA.templates.find(x => x.id === el.dataset.tpl); const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length;
+    const vars = Array.from({length:n}, (_,i) => ((WA.tpl.vars||[])[i]||'').trim());
+    if(vars.some(v => !v)) return aviso('Preencha todas as variáveis do modelo.', true);
+    const template = { nome:t.nome, idioma:t.idioma, variaveis:vars };
+    const corpo = WA.nova ? { conta_id:WA.nova.conta_id, telefone:WA.nova.telefone, cliente_id:WA.nova.cliente_id, template } : { conversa_id:WA.sel, template };
+    const ok = await enviar(corpo); if(!ok) return;
+    WA.tpl = {}; if(WA.nova){ WA.nova = null; await carregar(); WA.carregado = true; abrir(ok.conversa_id); } },
+  'wa-assumir': () => atualizar(WA.sel, { atendente: eu() }),
+  'wa-status': el => atualizar(WA.sel, { status: el.dataset.v }),
+  'wa-optin': () => { if(confirm('Confirma que o cliente pediu para voltar a receber mensagens?')) atualizar(WA.sel, { optout_em:null, optin_em:new Date().toISOString(), optin_origem:'reativado por ' + eu() }); },
+  'wa-ver-cliente': el => { if(window.abrirCliente) abrirCliente(el.dataset.id); },
+  'wa-ligar-cliente': () => { const q = prompt('CPF ou nome do cliente:'); if(!q) return; const qq = q.toLowerCase(), qd = q.replace(/\D/g,'');
+    const cs = Object.values(st().clientes||{}).filter(c => (qd.length >= 6 && String(c.cpf||'').replace(/\D/g,'') === qd) || (!qd && (c.nome||'').toLowerCase().includes(qq)));
+    if(cs.length !== 1) return aviso(cs.length ? 'Mais de um cliente encontrado. Use o CPF.' : 'Cliente não encontrado.', true);
+    atualizar(WA.sel, { cliente_id: cs[0].id }); },
+  'wa-midia': async el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === el.dataset.id); if(!m || !m.midia || !m.midia.caminho) return;
+    const r = await sb.storage.from('whatsapp').createSignedUrl(m.midia.caminho, 300); if(r.error) return aviso(r.error.message, true);
+    window.open(r.data.signedUrl, '_blank', 'noopener'); },
+};
+
+/* ---------- digitação (sem perder o texto ao redesenhar) ---------- */
+document.addEventListener('input', ev => { const t = ev.target;
+  if(t.matches('[data-wa-txt]')) WA.rascunho[WA.sel] = t.value;
+  else if(t.matches('[data-wa-q]')){ WA.q = t.value; clearTimeout(WA._t); WA._t = setTimeout(() => { redesenha(); const i = document.querySelector('[data-wa-q]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); }
+  else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
+  else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
+document.addEventListener('change', ev => { const t = ev.target;
+  if(t.matches('[data-wa-tpl]')){ WA.tpl = { id:t.value, vars:[] }; redesenha(); }
+  else if(t.matches('[data-wa-nconta]')){ WA.nova.conta_id = t.value; redesenha(); }
+  else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null }); });
+document.addEventListener('keydown', ev => { if(ev.target.matches && ev.target.matches('[data-wa-txt]') && ev.key === 'Enter' && !ev.shiftKey){ ev.preventDefault(); WA_ACTS['wa-enviar'](); } });
+
+const CSS = `<style>
+.wa{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100vh - 170px);min-height:460px;border:1px solid var(--line,#dce1e9);border-radius:10px;overflow:hidden;background:var(--surface,#fff)}
+.wa-lista{display:flex;flex-direction:column;border-right:1px solid var(--line,#dce1e9);min-height:0}
+.wa-lista input[type=search]{margin:10px;width:calc(100% - 20px)}
+.wa-filtros{display:flex;gap:4px;flex-wrap:wrap;padding:0 10px 8px}
+.wa-filtros button{border:1px solid var(--line,#dce1e9);background:none;border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer;color:inherit}
+.wa-filtros button.on{background:var(--accent,#2747b8);color:var(--accent-ink,#fff);border-color:transparent}
+.wa-itens{overflow:auto;flex:1}
+.wa-item{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:9px 10px;border:0;border-bottom:1px solid var(--line,#eef1f5);background:none;cursor:pointer;color:inherit;font:inherit}
+.wa-item:hover{background:var(--surface-2,#f5f7fa)}.wa-item.sel{background:var(--accent-soft,#e6ecfb)}
+.wa-item .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#25d36633;color:#128c4b;font-weight:600}
+.wa-item .tx{min-width:0;display:flex;flex-direction:column}.wa-item .tx small,.wa-item .tx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-item .tx small{color:var(--muted,#5a6576)}
+.wa-item .mt{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.wa-item .mt small{color:var(--muted,#5a6576);font-size:11px}
+.wa-item .mt i{font-style:normal;background:#25d366;color:#fff;border-radius:999px;font-size:11px;padding:0 6px;font-weight:600}
+.wa-item .mt em{font-style:normal;font-size:11px;color:var(--muted,#5a6576)}
+.wa-chat{display:flex;flex-direction:column;min-height:0;min-width:0}
+.wa-topo{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line,#dce1e9);flex-wrap:wrap}
+.wa-topo b{display:block}.wa-topo small{color:var(--muted,#5a6576)}
+.wa-acoes{display:flex;gap:6px;flex-wrap:wrap}.wa-acoes select{width:auto}
+.wa-msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px;background:var(--surface-2,#f3f5f8)}
+.wa-msgs label{display:flex;flex-direction:column;gap:4px;max-width:360px;font-size:13px}
+.wa-b{max-width:72%;padding:7px 10px;border-radius:10px;background:var(--surface,#fff);border:1px solid var(--line,#e3e7ee);align-self:flex-start}
+.wa-b.saida{align-self:flex-end;background:#dcf8c6;border-color:#c9e9b0;color:#17202c}
+.wa-b.falhou{border-color:var(--bad,#b8322b)}
+.wa-b p{margin:0;white-space:normal;overflow-wrap:anywhere}.wa-b .h{display:block;text-align:right;font-size:11px;opacity:.7;margin-top:2px}
+.wa-b .tag{display:block;font-size:11px;opacity:.7}.wa-b .erro{display:block;color:var(--bad,#b8322b);font-size:12px}
+.wa-rodape{border-top:1px solid var(--line,#dce1e9);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.wa-janela{font-size:12px;color:var(--ok,#1c7f4b)}
+.wa-digitar{display:flex;gap:8px;align-items:flex-end}.wa-digitar textarea{flex:1;resize:vertical}
+.wa-faixa{background:var(--warn-soft,#fbf0dc);color:var(--warn,#9a6410);padding:8px 12px;border-radius:8px;font-size:13px}
+.wa-faixa.ruim{background:#fbe4e2;color:var(--bad,#b8322b);margin:8px 14px 0}
+.wa-modelo{display:flex;flex-direction:column;gap:6px}.wa-modelo .prev{margin:0;font-size:13px;color:var(--muted,#5a6576);white-space:pre-wrap}
+.wa-vazio{color:var(--muted,#5a6576);text-align:center;padding:30px 10px;margin:auto}
+.lnk{background:none;border:0;color:var(--accent,#2747b8);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+@media (max-width:760px){.wa{grid-template-columns:1fr;height:auto}.wa-lista{max-height:40vh;border-right:0;border-bottom:1px solid var(--line,#dce1e9)}.wa-chat{min-height:60vh}.wa-b{max-width:88%}}
+</style>`;
+})();
