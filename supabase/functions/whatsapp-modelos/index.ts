@@ -1,5 +1,5 @@
 // Supabase Edge Function: busca na Meta os modelos de mensagem (templates) de um número
-// e grava em wa_templates. Só o master da empresa pode chamar.
+// e grava em wa_templates. Também liga o app aos avisos da conta (subscribed_apps). Só o master pode chamar.
 //   supabase functions deploy whatsapp-modelos
 // Corpo: { conta_id }
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -32,6 +32,13 @@ Deno.serve(async (req) => {
   const tk = token ?? Deno.env.get("WHATSAPP_TOKEN");
   if (!tk) return resp({ erro: "O token do WhatsApp ainda não foi configurado." }, 400);
 
+  // Garante que o nosso app recebe os avisos desta conta (equivale a "assinar" a WABA; pode repetir sem problema)
+  let webhook_ligado = false;
+  try {
+    const r = await fetch(`${GRAPH}/${conta.waba_id}/subscribed_apps`, { method: "POST", headers: { Authorization: `Bearer ${tk}` } });
+    webhook_ligado = r.ok && (await r.json().catch(() => ({})))?.success === true;
+  } catch (_) { /* segue para os modelos */ }
+
   const modelos: any[] = [];
   let url: string | null = `${GRAPH}/${conta.waba_id}/message_templates?limit=100&fields=name,language,category,status,components`;
   while (url) {
@@ -52,5 +59,5 @@ Deno.serve(async (req) => {
     const { error } = await admin.from("wa_templates").upsert(linhas, { onConflict: "conta_id,nome,idioma" });
     if (error) return resp({ erro: error.message }, 500);
   }
-  return resp({ ok: true, total: linhas.length, aprovados: linhas.filter((l) => l.status === "APPROVED").length });
+  return resp({ ok: true, webhook_ligado, total: linhas.length, aprovados: linhas.filter((l) => l.status === "APPROVED").length });
 });

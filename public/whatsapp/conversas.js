@@ -180,7 +180,7 @@ function cartaoConta(c){
     ${campoConta(c,'phone_number_id','Identificação do número de telefone','só números, da Meta')}${campoConta(c,'waba_id','Identificação da conta do WhatsApp Business','só números, da Meta')}
     <label>Token permanente da Meta<input name="token" type="password" value="" placeholder="${c.id ? 'deixe em branco para manter o atual' : 'cole aqui (fica guardado no cofre)'}" autocomplete="new-password"></label></div>
     <div class="wa-acoes"><button class="btn pri" data-act="wa-salvar-conta">Salvar</button>
-    ${c.id ? `<button class="btn" data-act="wa-buscar-modelos">Buscar modelos na Meta</button><small>${nModelos} ${nModelos===1?'modelo aprovado':'modelos aprovados'}</small>` : ''}</div></div>`;
+    ${c.id ? `<button class="btn" data-act="wa-buscar-modelos">Ligar conta e buscar modelos</button><small>${nModelos} ${nModelos===1?'modelo aprovado':'modelos aprovados'}</small>` : ''}</div></div>`;
 }
 function telaConfig(){
   return `<header class="wa-topo"><div><b>Configurar WhatsApp</b><small>Só o master vê esta tela.</small></div>${WA.contas.length ? `<div class="wa-acoes"><button class="btn" data-act="wa-config">Voltar às conversas</button></div>` : ''}</header>
@@ -214,7 +214,7 @@ window.WA_ACTS = {
       if(msg) return aviso(msg, true);
       const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
       if(!tp.error) WA.templates = tp.data;
-      aviso(`${data.total} modelos encontrados, ${data.aprovados} aprovados.`); redesenha();
+      aviso(`${data.webhook_ligado ? 'Conta ligada ao CRM. ' : 'Atenção: não consegui ligar os avisos da conta ao app (confira o token). '}${data.total} modelos encontrados, ${data.aprovados} aprovados.`, !data.webhook_ligado); redesenha();
     } finally { el.disabled = false; } },
   'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
   'wa-abrir': el => abrir(el.dataset.id),
