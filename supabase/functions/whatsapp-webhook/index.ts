@@ -62,7 +62,12 @@ Deno.serve(async (req) => {
   }
 
   // 4) Baixa as mídias sem segurar a resposta (a Meta quer resposta rápida)
-  const tarefa = Promise.all(((midias ?? []) as Midia[]).map(guardarMidia));
+  const tarefas: Promise<unknown>[] = ((midias ?? []) as Midia[]).map(guardarMidia);
+  // LGPD: de vez em quando apaga o registro bruto com mais de 15 dias (o projeto não tem pg_cron)
+  if (Math.random() < 0.02) {
+    tarefas.push(admin.from("wa_webhook_log").delete().lt("recebido_em", new Date(Date.now() - 15 * 864e5).toISOString()));
+  }
+  const tarefa = Promise.all(tarefas);
   // @ts-ignore EdgeRuntime existe no Supabase
   if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(tarefa); else await tarefa;
 
