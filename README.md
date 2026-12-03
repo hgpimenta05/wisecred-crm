@@ -3,6 +3,8 @@
 CRM de correspondente bancário (crédito consignado) da Wisecred Soluções Financeiras.
 Página única em HTML + JavaScript, banco PostgreSQL no Supabase e hospedagem no Vercel.
 
+No ar: https://wisecred-crm.vercel.app (cada push na `main` publica sozinho).
+
 ## Pastas
 
 | Pasta | O que tem |
