@@ -8,7 +8,7 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{} };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[] };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -43,15 +43,16 @@ async function carregar(){
 }
 // Etiquetas e mensagens rápidas (se a tabela ainda não existir, a tela segue sem elas)
 async function carregarListas(){
-  const [et, rp, fe, mo, eq, rt] = await Promise.all([
+  const [et, rp, fe, mo, eq, rt, pg] = await Promise.all([
     sb.from('wa_etiquetas').select('id,nome,cor,ordem').order('ordem').order('nome'),
     sb.from('wa_respostas').select('id,atalho,texto,dono,criado_por').order('atalho'),
     sb.from('wa_funil_etapas').select('id,nome,cor,ordem,tipo').order('ordem').order('nome'),
     sb.from('wa_motivos').select('id,nome,ordem').order('ordem').order('nome'),
     sb.rpc('wa_equipe'),
     sb.from('wa_retornos').select('*').is('feito_em', null).order('quando').limit(500),
+    sb.from('wa_programadas').select('*').in('status', ['pendente','enviando','falhou']).order('quando').limit(500),
   ]);
-  if(!mo.error) WA.motivos = mo.data; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
+  if(!mo.error) WA.motivos = mo.data; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
 }
 function assinar(){
@@ -76,6 +77,7 @@ function assinar(){
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_motivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_funil_etapas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_retornos'}, () => { clearTimeout(WA._tr); WA._tr = setTimeout(recarregarRetornos, 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_programadas'}, () => { clearTimeout(WA._tp); WA._tp = setTimeout(recarregarProgramadas, 300); })
     .subscribe();
   if(!WA._relogio) WA._relogio = setInterval(avisarRetornos, 60e3);
   setTimeout(avisarRetornos, 3000);
@@ -193,7 +195,7 @@ function barraFunil(c){
 
 const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
   <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
-  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}</b><small>${esc(c.ultima_msg_texto || '')}</small>${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
+  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
   <span class="mt"><small${esperando(c) ? ' class="esp" title="Cliente esperando resposta"' : ''}>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
 
 function telaChat(){
@@ -220,6 +222,7 @@ function telaChat(){
       <span><button class="lnk" data-act="wa-rt-feito" data-id="${r.id}">Feito</button> · <button class="lnk" data-act="wa-rt-apagar" data-id="${r.id}">Apagar</button></span></div>`).join('')}
     ${c.optout_em ? `<div class="wa-faixa ruim">O cliente pediu para não receber mensagens em ${new Date(c.optout_em).toLocaleDateString('pt-BR')}. Envio bloqueado. <button class="lnk" data-act="wa-optin">Cliente pediu para voltar</button></div>` : ''}
     ${c.status === 'encerrada' && c.motivo_encerramento ? `<div class="wa-faixa cinza">Encerrada${c.encerrada_em ? ' em ' + new Date(c.encerrada_em).toLocaleDateString('pt-BR') : ''}${c.encerrada_por ? ' por ' + esc(c.encerrada_por.split('@')[0]) : ''}. Motivo: <b>${esc(c.motivo_encerramento)}</b></div>` : ''}
+    ${progDe(c.id).map(faixaProg).join('')}
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : linhaDoTempo(c.id) || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
     <footer class="wa-rodape">${WA.acao ? painelAcao(c) : `${c.optout_em ? '' : aberta ? `
       <div class="wa-janela">Janela de conversa aberta por mais ${restaJanela(c)}</div>
@@ -229,7 +232,7 @@ function telaChat(){
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
       <div class="wa-faixa">Passaram 24h desde a última mensagem do cliente. Pela regra da Meta, só dá para retomar com um modelo aprovado.</div>
       ${formModelo(c.conta_id)}`}
-      <button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button>`}</footer>`;
+      <div class="wa-lnks"><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button>${WA.temProg && !c.optout_em ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="programar">🕓 Programar mensagem</button>` : ''}</div>`}</footer>`;
 }
 
 /* ---------- notas internas, transferir e encerrar ---------- */
@@ -256,6 +259,7 @@ function painelAcao(c){
     <label>Motivo<select data-wa-f="motivo"><option value="">Escolha…</option>${WA.motivos.map(m => `<option${f.motivo===m.nome?' selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Observação (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: pedir extrato atualizado em março"></label>
     <div class="wa-acoes"><button class="btn pri" data-act="wa-encerrar">Encerrar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+  if(WA.acao === 'programar') return painelProgramar(c);
   if(WA.acao === 'retorno'){ if(!f.quando) f.quando = amanha9();
     return `<div class="wa-painel"><b>Agendar retorno</b><small>Lembrete para retomar este cliente. Quem for o responsável recebe um aviso na hora.</small>
     <label>Quando<input type="datetime-local" data-wa-f="quando" value="${esc(f.quando)}"></label>
@@ -266,6 +270,33 @@ function painelAcao(c){
 }
 const amanha9 = () => { const d = new Date(Date.now() + 864e5); d.setHours(9,0,0,0); return localDT(d); };
 const localDT = d => new Date(d.getTime() - d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+
+/* ---------- mensagens programadas ---------- */
+const progDe = id => WA.programadas.filter(p => p.conversa_id === id);
+const faixaProg = p => p.status === 'falhou'
+  ? `<div class="wa-faixa ruim wa-faixa-rt"><span>🕓 Mensagem programada para ${quando(p.quando)} <b>não foi enviada</b>: ${esc(p.erro || 'erro')}</span><span><button class="lnk" data-act="wa-pg-apagar" data-id="${p.id}">Ok, tirar aviso</button></span></div>`
+  : `<div class="wa-faixa cinza wa-faixa-rt"><span>🕓 ${p.status === 'enviando' ? 'Enviando agora' : 'Programada para <b>' + quando(p.quando) + '</b>'}${p.tipo === 'template' ? ' (modelo ' + esc((p.template||{}).nome || '') + ')' : ''}: ${esc((p.texto || '').slice(0,140))}${(p.texto||'').length > 140 ? '…' : ''} · ${esc(nomeLogin(p.criado_por))}</span>
+      ${p.status === 'pendente' ? `<span><button class="lnk" data-act="wa-pg-apagar" data-id="${p.id}">Cancelar</button></span>` : ''}</div>`;
+function painelProgramar(c){
+  const f = WA.form; if(!f.quando) f.quando = amanha9(); if(!f.ptipo) f.ptipo = 'text';
+  const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === c.conta_id);
+  const t = tps.find(x => x.id === f.ptpl) || tps[0]; const n = t ? ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length : 0;
+  const fecha = c.ultima_entrada_em ? new Date(new Date(c.ultima_entrada_em).getTime() + 24*3600e3) : null;
+  const q = new Date(f.quando); const foraJanela = f.ptipo === 'text' && (!fecha || q > fecha);
+  return `<div class="wa-painel"><b>Programar mensagem</b><small>Sai sozinha na data e hora escolhidas, em nome de quem programou.</small>
+    <label>Quando<input type="datetime-local" data-wa-f="quando" data-wa-redraw value="${esc(f.quando)}"></label>
+    <label>Tipo<select data-wa-f="ptipo"><option value="text"${f.ptipo==='text'?' selected':''}>Texto livre</option>${tps.length ? `<option value="template"${f.ptipo==='template'?' selected':''}>Modelo aprovado</option>` : ''}</select></label>
+    ${f.ptipo === 'template' && t ? `<label>Modelo<select data-wa-f="ptpl">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
+      <p class="prev">${esc(t.corpo||'')}</p>
+      ${Array.from({length:n}, (_,i) => `<input placeholder="Variável {{${i+1}}}" data-wa-f="pv${i}" value="${esc(f['pv'+i]||'')}">`).join('')}`
+    : `<textarea rows="3" data-wa-f="ptexto" placeholder="Escreva a mensagem">${esc(f.ptexto||'')}</textarea>
+      ${foraJanela ? `<div class="wa-faixa">${fecha && fecha > new Date() ? 'A janela de 24h deste cliente fecha em ' + quando(fecha.toISOString()) + '.' : 'A janela de 24h deste cliente está fechada.'} Se ele não escrever até a hora marcada, a Meta não deixa sair texto livre e a mensagem fica como não enviada. Para garantir, use um modelo aprovado.</div>` : ''}`}
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-pg-salvar">Programar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+async function recarregarProgramadas(){
+  const r = await sb.from('wa_programadas').select('*').in('status', ['pendente','enviando','falhou']).order('quando').limit(500);
+  if(!r.error){ WA.programadas = r.data || []; redesenha(); }
+}
 
 /* ---------- retornos e painel ---------- */
 async function recarregarRetornos(){
@@ -554,6 +585,21 @@ window.WA_ACTS = {
     const r = await sb.from('wa_retornos').insert({ conversa_id:WA.sel, quando:d.toISOString(), texto:(f.texto||'').trim() || null, dono });
     if(r.error){ el.disabled = false; return aviso(r.error.message, true); }
     aviso('Retorno agendado para ' + quando(d.toISOString()) + (dono !== eu() ? ' (' + nomeLogin(dono) + ')' : '') + '.'); WA.acao = null; await recarregarRetornos(); },
+  'wa-pg-salvar': async el => { const c = WA.conversas.find(x => x.id === WA.sel); const f = WA.form;
+    const d = f.quando && new Date(f.quando); if(!d || isNaN(d)) return aviso('Escolha a data e a hora.', true);
+    if(d.getTime() < Date.now() - 60e3) return aviso('Escolha uma hora no futuro.', true);
+    let linha = { conversa_id:c.id, quando:d.toISOString(), tipo:f.ptipo || 'text' };
+    if(linha.tipo === 'template'){ const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === c.conta_id); const t = tps.find(x => x.id === f.ptpl) || tps[0];
+      const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length; const vars = Array.from({length:n}, (_,i) => (f['pv'+i]||'').trim());
+      if(vars.some(v => !v)) return aviso('Preencha todas as variáveis do modelo.', true);
+      linha.template = { nome:t.nome, idioma:t.idioma, variaveis:vars }; linha.texto = preencheModelo(t.corpo, vars); }
+    else { linha.texto = (f.ptexto||'').trim(); if(!linha.texto) return aviso('Escreva a mensagem.', true); }
+    el.disabled = true; const r = await sb.from('wa_programadas').insert(linha);
+    if(r.error){ el.disabled = false; return aviso(r.error.message, true); }
+    aviso('Mensagem programada para ' + quando(linha.quando) + '.'); WA.acao = null; WA.form = {}; await recarregarProgramadas(); },
+  'wa-pg-apagar': async el => { const p = WA.programadas.find(x => x.id === el.dataset.id); if(p && p.status === 'pendente' && !confirm('Cancelar esta mensagem programada?')) return;
+    const r = await sb.from('wa_programadas').delete().eq('id', el.dataset.id); if(r.error) return aviso(r.error.message, true);
+    WA.programadas = WA.programadas.filter(x => x.id !== el.dataset.id); redesenha(); },
   'wa-rt-feito': async el => { const r = await sb.from('wa_retornos').update({ feito_em:new Date().toISOString() }).eq('id', el.dataset.id);
     if(r.error) return aviso(r.error.message, true); aviso('Retorno concluído.'); await recarregarRetornos(); },
   'wa-rt-apagar': async el => { if(!confirm('Apagar este retorno?')) return; const r = await sb.from('wa_retornos').delete().eq('id', el.dataset.id);
@@ -597,7 +643,7 @@ document.addEventListener('change', ev => { const t = ev.target;
   else if(t.matches('[data-wa-nconta]')){ WA.nova.conta_id = t.value; redesenha(); }
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
   else if(t.matches('[data-wa-ftag]')){ WA.fTag = t.value; redesenha(); }
-  else if(t.matches('select[data-wa-f]')) WA.form[t.dataset.waF] = t.value;
+  else if(t.matches('select[data-wa-f], [data-wa-redraw]')){ WA.form[t.dataset.waF] = t.value; if(WA.acao === 'programar') redesenha(); }
   else if(t.matches('[data-wa-etapa]')) atualizar(WA.sel, { etapa_id: t.value });
   else if(t.matches('[data-wa-qualif]')) atualizar(WA.sel, { qualificacao: t.value || null });
   else if(t.matches('[data-wa-valor]')){ const s = t.value.replace(/[^\d,.-]/g,''); const v = s ? Number(s.replace(/\./g,'').replace(',','.')) : null;
@@ -715,6 +761,7 @@ const CSS = `<style>
 .wa-num b{font-size:22px}.wa-num small{color:var(--muted,#5a6576);font-size:12px}
 .wa-tab{width:100%;border-collapse:collapse;font-size:13px}.wa-tab th,.wa-tab td{padding:6px 8px;border-bottom:1px solid var(--line,#eef1f5);text-align:left}.wa-tab th{font-size:12px;color:var(--muted,#5a6576);font-weight:600}.wa-tab td.esp{color:#1a9e55;font-weight:700}
 .wa-rts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.wa-rts li.venc small{color:var(--bad,#b8322b)}.wa-rts small{color:var(--muted,#5a6576)}
+.wa-lnks{display:flex;gap:14px;flex-wrap:wrap}.wa-painel .prev{white-space:pre-wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:8px;margin:0;font-size:13px}
 .wa-painel{display:flex;flex-direction:column;gap:8px}.wa-painel small{color:var(--muted,#5a6576)}
 .wa-painel label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:460px}
 .wa-painel.nota textarea{background:#fffbea;border-color:#f1dc8a}
