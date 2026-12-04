@@ -8,7 +8,7 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[] };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -30,7 +30,7 @@ async function carregar(){
   if(WA.carregando || !window.sb) return; WA.carregando = true;
   try {
     const [ct, cv, tp] = await Promise.all([
-      sb.from('wa_contas').select('id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome'),
+      sb.from('wa_contas').select('id,empresa_id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome'),
       sb.from('wa_conversas').select('*').order('ultima_msg_em', {ascending:false, nullsFirst:false}).limit(300),
       sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome'),
     ]);
@@ -43,16 +43,17 @@ async function carregar(){
 }
 // Etiquetas e mensagens rápidas (se a tabela ainda não existir, a tela segue sem elas)
 async function carregarListas(){
-  const [et, rp, fe, mo, eq, rt, pg] = await Promise.all([
+  const [et, rp, fe, mo, eq, rt, pg, aq] = await Promise.all([
     sb.from('wa_etiquetas').select('id,nome,cor,ordem').order('ordem').order('nome'),
-    sb.from('wa_respostas').select('id,atalho,texto,dono,criado_por').order('atalho'),
+    sb.from('wa_respostas').select('*').order('atalho'),
     sb.from('wa_funil_etapas').select('id,nome,cor,ordem,tipo').order('ordem').order('nome'),
     sb.from('wa_motivos').select('id,nome,ordem').order('ordem').order('nome'),
     sb.rpc('wa_equipe'),
     sb.from('wa_retornos').select('*').is('feito_em', null).order('quando').limit(500),
     sb.from('wa_programadas').select('*').in('status', ['pendente','enviando','falhou']).order('quando').limit(500),
+    sb.from('wa_arquivos').select('*').order('nome'),
   ]);
-  if(!mo.error) WA.motivos = mo.data; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
+  if(!mo.error) WA.motivos = mo.data; WA.temArq = !aq.error; if(!aq.error) WA.arquivos = aq.data || []; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
 }
 function assinar(){
@@ -77,6 +78,7 @@ function assinar(){
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_motivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_funil_etapas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_retornos'}, () => { clearTimeout(WA._tr); WA._tr = setTimeout(recarregarRetornos, 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_arquivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_programadas'}, () => { clearTimeout(WA._tp); WA._tp = setTimeout(recarregarProgramadas, 300); })
     .subscribe();
   if(!WA._relogio) WA._relogio = setInterval(avisarRetornos, 60e3);
@@ -144,6 +146,7 @@ window.vConversas = function(){
     ? `${CSS}<div class="head"><div><h1>Conversas</h1><p>Cadastre o número de WhatsApp da empresa para começar.</p></div></div><div class="wa wa-so"><section class="wa-chat">${telaConfig()}</section></div>`
     : `<div class="head"><div><h1>Conversas</h1><p>Nenhum número de WhatsApp ligado a esta empresa ainda. Peça ao master para configurar.</p></div></div>`;
   if(WA.sug) requestAnimationFrame(desenharSug);
+  requestAnimationFrame(carregarImgs);
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
     <div class="actions">${WA.etapas.length ? `<button class="btn" data-act="wa-modo">${WA.modo === 'funil' ? 'Ver conversas' : 'Ver funil'}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
@@ -226,7 +229,9 @@ function telaChat(){
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : linhaDoTempo(c.id) || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
     <footer class="wa-rodape">${WA.acao ? painelAcao(c) : `${c.optout_em ? '' : aberta ? `
       <div class="wa-janela">Janela de conversa aberta por mais ${restaJanela(c)}</div>
+      ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
+      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label>` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
@@ -343,6 +348,29 @@ async function recarregarConversa(id){
   redesenha(); rolarFim();
 }
 
+/* ---------- arquivos ---------- */
+const tipoMeta = mime => { mime = (mime||'').toLowerCase(); return /^image\/(jpeg|png)$/.test(mime) ? 'image' : /^video\/(mp4|3gpp)$/.test(mime) ? 'video' : /^audio\/(aac|mp4|mpeg|amr|ogg|x-m4a|mp3)$/.test(mime) ? 'audio' : 'document'; };
+const LIMITE = { image:5, video:16, audio:16, document:50 };
+const iconeArq = mime => ({ image:'🖼️', video:'🎬', audio:'🎵', document:'📄' })[tipoMeta(mime)];
+const tamanhoArq = b => !b ? '' : b < 1048576 ? Math.max(1, Math.round(b/1024)) + ' KB' : (b/1048576).toFixed(1).replace('.', ',') + ' MB';
+const nomeSeguro = n => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w.\-]+/g,'_').slice(-80);
+const mimeDe = f => f.type || ({ pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', mp4:'video/mp4', mp3:'audio/mpeg', ogg:'audio/ogg', m4a:'audio/mp4', opus:'audio/ogg' })[(f.name.split('.').pop()||'').toLowerCase()] || 'application/octet-stream';
+async function subirArquivo(f, pasta){
+  const mime = mimeDe(f), t = tipoMeta(mime), emp = pasta === 'biblioteca' ? (WA.contas[0]||{}).empresa_id : (WA.conversas.find(x => x.id === WA.sel)||{}).empresa_id;
+  if(f.size > LIMITE[t] * 1048576) { aviso(`${f.name}: grande demais. Limite da Meta para ${({image:'foto',video:'vídeo',audio:'áudio',document:'documento'})[t]}: ${LIMITE[t]} MB.`, true); return null; }
+  if(!emp){ aviso('Não foi possível identificar a empresa. Recarregue a página.', true); return null; }
+  const caminho = `${emp}/${pasta}/${Date.now()}-${Math.random().toString(36).slice(2,8)}-${nomeSeguro(f.name)}`;
+  const r = await sb.storage.from('whatsapp').upload(caminho, f, { contentType:mime, upsert:false });
+  if(r.error){ aviso('Não foi possível subir o arquivo: ' + r.error.message, true); return null; }
+  return { caminho, mime, nome:f.name, tamanho:f.size };
+}
+async function carregarImgs(){
+  const imgs = [...document.querySelectorAll('img[data-wa-img]')].filter(i => !i.getAttribute('src'));
+  const faltam = [...new Set(imgs.map(i => i.dataset.waImg))].filter(p => !WA.urls[p]);
+  if(faltam.length){ const r = await sb.storage.from('whatsapp').createSignedUrls(faltam, 3600); (r.data||[]).forEach(x => { if(x.signedUrl) WA.urls[x.path] = x.signedUrl; }); }
+  imgs.forEach(i => { if(WA.urls[i.dataset.waImg]) i.src = WA.urls[i.dataset.waImg]; });
+}
+
 // Texto do modelo com as variáveis preenchidas ({{1}}, {{2}}...)
 const preencheModelo = (corpo, vars) => (corpo||'').replace(/\{\{(\d+)\}\}/g, (x, n) => (vars||[])[n-1] ?? x);
 // Mensagens antigas de modelo guardavam só "[modelo] nome": monta o texto pelo cadastro do modelo
@@ -354,7 +382,8 @@ const textoMsg = m => {
   return m.texto || '';
 };
 const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
-  ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? 'Abrir arquivo' : 'Arquivo ainda baixando…'}</button>` : ''}
+  ${m.midia && m.midia.caminho && /^image\//.test(m.midia.mime||'') ? `<button class="wa-foto" data-act="wa-midia" data-id="${m.id}" aria-label="Abrir imagem"><img data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}" alt=""></button>` : ''}
+  ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
   <p>${esc(textoMsg(m)).replace(/\n/g,'<br>')}</p>
   <small class="h">${m.direcao==='saida' && m.enviado_por ? esc(m.enviado_por.split('@')[0]) + ' · ' : ''}${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
@@ -387,7 +416,7 @@ function buscarSug(t){
 function desenharSug(){
   const box = document.querySelector('.wa-sug'); if(!box) return;
   if(!WA.sug){ box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = WA.sug.itens.map((r,i) => `<button type="button" role="option" class="${i===WA.sug.i?'on':''}" data-act="wa-rapida" data-i="${i}"><b>${esc(r.atalho)}</b>${r.dono ? '<em>só minha</em>' : ''}<small>${esc(r.texto)}</small></button>`).join('');
+  box.innerHTML = WA.sug.itens.map((r,i) => `<button type="button" role="option" class="${i===WA.sug.i?'on':''}" data-act="wa-rapida" data-i="${i}"><b>${esc(r.atalho)}</b>${r.arquivo_id ? '<em>📎 com arquivo</em>' : ''}${r.dono ? '<em>só minha</em>' : ''}<small>${esc(r.texto)}</small></button>`).join('');
   box.hidden = false; const on = box.querySelector('.on'); if(on) on.scrollIntoView({block:'nearest'});
 }
 function fecharSug(){ WA.sug = null; desenharSug(); }
@@ -395,7 +424,11 @@ function aplicarSug(i){
   const t = document.querySelector('[data-wa-txt]'); if(!t || !WA.sug) return;
   const r = WA.sug.itens[i]; const { ini, fim } = WA.sug; const txt = preencher(r.texto);
   t.value = t.value.slice(0, ini) + txt + t.value.slice(fim); WA.rascunho[WA.sel] = t.value;
-  fecharSug(); t.focus(); const pos = ini + txt.length; t.setSelectionRange(pos, pos);
+  fecharSug(); const pos = ini + txt.length;
+  const arq = r.arquivo_id && WA.arquivos.find(a => a.id === r.arquivo_id);
+  if(arq){ WA.anexo[WA.sel] = { caminho:arq.caminho, mime:arq.mime, nome:arq.nome + (/\.[a-z0-9]{2,4}$/i.test(arq.nome) ? '' : '.' + (arq.caminho.split('.').pop()||'')), tamanho:arq.tamanho }; redesenha();
+    return requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x){ x.focus(); x.setSelectionRange(pos, pos); } }); }
+  t.focus(); t.setSelectionRange(pos, pos);
 }
 
 /* ---------- cadastro de etiquetas e mensagens rápidas ---------- */
@@ -411,6 +444,7 @@ function telaCad(){
     <div class="wa-rp-l"><input name="atalho" value="${esc(r.atalho||'/')}" placeholder="/atalho" aria-label="Atalho"${d}>
       <select name="dono" aria-label="Quem usa"${d}>${ed || souMaster() ? `<option value="equipe"${!r.dono?' selected':''}>Equipe toda</option>` : ''}<option value="eu"${r.dono?' selected':''}>${r.dono && !meu(r) ? esc(r.dono.split('@')[0]) : 'Só para mim'}</option></select></div>
     <textarea name="texto" rows="2" placeholder="Texto da mensagem. Use {nome} para o primeiro nome do cliente."${d}>${esc(r.texto||'')}</textarea>
+    ${WA.temArq && (WA.arquivos.length || r.arquivo_id) ? `<label class="wa-rp-arq">Arquivo junto<select name="arquivo"${d}><option value="">Nenhum</option>${WA.arquivos.map(a => `<option value="${a.id}"${a.id===r.arquivo_id?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join('')}</select></label>` : ''}
     ${d ? '' : `<div class="wa-acoes"><button class="btn${r.id?'':' pri'}" data-act="wa-rp-salvar">${r.id ? 'Salvar' : 'Adicionar'}</button>${r.id ? `<button class="btn" data-act="wa-rp-apagar">Apagar</button>` : ''}</div>`}</div>`; };
   return `<header class="wa-topo"><div><b>Ajustes do atendimento</b><small>${ed ? 'Valem para a equipe toda.' : 'Você pode criar mensagens rápidas só suas. As da equipe e as etiquetas, quem edita o atendimento cuida.'}</small></div>
     <div class="wa-acoes"><button class="btn" data-act="wa-cad">Voltar às conversas</button></div></header>
@@ -421,6 +455,10 @@ function telaCad(){
       ${WA.etapas.map((e,i) => linhaEtapa(e, i, ed)).join('')}${ed ? linhaEtapa({}, -1, ed) : ''}</div>
     <div class="wa-conta"><h3>Motivos de encerramento (${WA.motivos.length})</h3><p class="wa-nota">Aparecem na hora de encerrar a conversa. O motivo é obrigatório e fica registrado.</p>
       ${WA.motivos.map(m => linhaMotivo(m, ed)).join('')}${ed ? linhaMotivo({}, ed) : ''}</div>
+    ${WA.temArq ? `<div class="wa-conta"><h3>Banco de arquivos (${WA.arquivos.length})</h3><p class="wa-nota">Vídeos de instrução, PDFs e imagens que a equipe manda sempre. Ligue um arquivo a uma mensagem rápida (abaixo) para ele ir junto quando alguém usar o atalho. Limites da Meta: foto 5 MB, vídeo e áudio 16 MB, documento 50 MB.</p>
+      ${ed ? `<label class="btn pri wa-bib">Adicionar arquivos<input type="file" data-wa-bib multiple hidden></label>` : ''}
+      ${WA.arquivos.map(a => `<div class="wa-et wa-arq" data-id="${a.id}"><span>${iconeArq(a.mime)}</span><input name="nome" value="${esc(a.nome)}" maxlength="120" aria-label="Nome do arquivo"${ed?'':' disabled'}>
+        <button class="btn" data-act="wa-arq-ver">Abrir</button>${ed ? `<button class="btn" data-act="wa-arq-salvar">Salvar</button><button class="btn" data-act="wa-arq-apagar">Apagar</button>` : ''}</div>`).join('') || '<p class="wa-nota">Nenhum arquivo ainda.</p>'}</div>` : ''}
     <div class="wa-conta"><h3>Mensagens rápidas (${WA.respostas.length})</h3><p class="wa-nota">Na conversa, digite <b>/</b> e o começo do atalho (por exemplo <b>/docs</b>) e escolha com Enter ou clique. Use <b>{nome}</b> no texto para o primeiro nome do cliente.</p>
       ${linhaRp({})}${WA.respostas.map(linhaRp).join('')}</div>
   </div>`;
@@ -452,7 +490,8 @@ async function salvarRp(box){
   const id = box.dataset.id, v = k => box.querySelector(`[name=${k}]`).value;
   let atalho = v('atalho').trim().toLowerCase().replace(/\s+/g,' '); if(!atalho.startsWith('/')) atalho = '/' + atalho;
   const texto = v('texto').trim(); if(atalho.length < 2 || !texto) return aviso('Preencha o atalho e o texto.', true);
-  const dados = { atalho, texto, dono: v('dono') === 'equipe' ? null : (WA.respostas.find(r => r.id === id) || {}).dono || eu(), atualizado_em: new Date().toISOString() };
+  const sa = box.querySelector('[name=arquivo]');
+  const dados = { ...(sa ? { arquivo_id: sa.value || null } : {}), atalho, texto, dono: v('dono') === 'equipe' ? null : (WA.respostas.find(r => r.id === id) || {}).dono || eu(), atualizado_em: new Date().toISOString() };
   const r = id ? await sb.from('wa_respostas').update(dados).eq('id', id) : await sb.from('wa_respostas').insert(dados);
   if(r.error) return aviso(/row-level|policy/i.test(r.error.message) ? 'Seu grupo de acesso não permite mudar mensagens da equipe. Marque "Só para mim".' : r.error.message, true);
   await carregarListas(); aviso(id ? 'Mensagem salva.' : 'Mensagem criada.'); redesenha();
@@ -565,8 +604,22 @@ window.WA_ACTS = {
     if(ex) return abrir(ex.id);
     WA.nova = { conta_id: (WA.contas[0]||{}).id, telefone: el.dataset.fone || '', cliente_id: el.dataset.cli }; WA.sel = null; redesenha(); },
   'wa-cancelar-nova': () => { WA.nova = null; redesenha(); },
-  'wa-enviar': async () => { const c = WA.sel; const t = (WA.rascunho[c]||'').trim(); if(!t) return;
-    const ok = await enviar({ conversa_id:c, texto:t }); if(ok){ WA.rascunho[c] = ''; redesenha(); } },
+  'wa-enviar': async () => { const c = WA.sel; const t = (WA.rascunho[c]||'').trim(); const a = WA.anexo[c]; if(!t && !a) return; if(WA.subindo) return;
+    if(!a){ const ok = await enviar({ conversa_id:c, texto:t }); if(ok){ WA.rascunho[c] = ''; redesenha(); } return; }
+    const leg = t && tipoMeta(a.mime) !== 'audio' && t.length <= 1024 ? t : '';
+    if(t && !leg){ const ok = await enviar({ conversa_id:c, texto:t }); if(!ok) return; WA.rascunho[c] = ''; }
+    const ok = await enviar({ conversa_id:c, midia:{ caminho:a.caminho, mime:a.mime, nome:a.nome }, texto:leg || null });
+    if(ok){ delete WA.anexo[c]; if(leg) WA.rascunho[c] = ''; redesenha(); } },
+  'wa-anexo-rm': () => { delete WA.anexo[WA.sel]; redesenha(); },
+  'wa-arq-ver': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
+    const r = await sb.storage.from('whatsapp').createSignedUrl(a.caminho, 300); if(r.error) return aviso(r.error.message, true); window.open(r.data.signedUrl, '_blank', 'noopener'); },
+  'wa-arq-salvar': async el => { const box = el.closest('.wa-arq'); const nome = box.querySelector('[name=nome]').value.trim(); if(!nome) return aviso('Dê um nome ao arquivo.', true);
+    const r = await sb.from('wa_arquivos').update({ nome }).eq('id', box.dataset.id); if(r.error) return aviso(r.error.message, true); await carregarListas(); aviso('Nome salvo.'); redesenha(); },
+  'wa-arq-apagar': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
+    const usado = WA.respostas.filter(r => r.arquivo_id === a.id).map(r => r.atalho);
+    if(!confirm(`Apagar "${a.nome}" do banco de arquivos?${usado.length ? ' Ele sai das mensagens rápidas ' + usado.join(', ') + '.' : ''}`)) return;
+    const r = await sb.from('wa_arquivos').delete().eq('id', a.id); if(r.error) return aviso(r.error.message, true);
+    sb.storage.from('whatsapp').remove([a.caminho]); await carregarListas(); aviso('Arquivo apagado.'); redesenha(); },
   'wa-enviar-modelo': async el => { const t = WA.templates.find(x => x.id === el.dataset.tpl); const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length;
     const vars = Array.from({length:n}, (_,i) => ((WA.tpl.vars||[])[i]||'').trim());
     if(vars.some(v => !v)) return aviso('Preencha todas as variáveis do modelo.', true);
@@ -638,7 +691,14 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-q]')){ WA.q = t.value; clearTimeout(WA._t); WA._t = setTimeout(() => { redesenha(); const i = document.querySelector('[data-wa-q]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); }
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
-document.addEventListener('change', ev => { const t = ev.target;
+document.addEventListener('change', async ev => { const t = ev.target;
+  if(t.matches('[data-wa-file]')){ const f = t.files[0]; t.value = ''; if(!f) return; const id = WA.sel; WA.subindo = true; redesenha();
+    const a = await subirArquivo(f, 'saida'); WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
+  if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; t.value = ''; let ok = 0;
+    for(const f of fs){ aviso(`Enviando ${f.name}…`); const a = await subirArquivo(f, 'biblioteca'); if(!a) continue;
+      const r = await sb.from('wa_arquivos').insert({ nome: f.name.replace(/\.[^.]+$/, '').slice(0,120) || f.name, caminho:a.caminho, mime:a.mime, tamanho:a.tamanho });
+      if(r.error){ sb.storage.from('whatsapp').remove([a.caminho]); aviso(r.error.message, true); } else ok++; }
+    if(ok){ await carregarListas(); aviso(`${ok} ${ok === 1 ? 'arquivo adicionado' : 'arquivos adicionados'} ao banco.`); redesenha(); } return; }
   if(t.matches('[data-wa-tpl]')){ WA.tpl = { id:t.value, vars:[] }; redesenha(); }
   else if(t.matches('[data-wa-nconta]')){ WA.nova.conta_id = t.value; redesenha(); }
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
@@ -761,6 +821,12 @@ const CSS = `<style>
 .wa-num b{font-size:22px}.wa-num small{color:var(--muted,#5a6576);font-size:12px}
 .wa-tab{width:100%;border-collapse:collapse;font-size:13px}.wa-tab th,.wa-tab td{padding:6px 8px;border-bottom:1px solid var(--line,#eef1f5);text-align:left}.wa-tab th{font-size:12px;color:var(--muted,#5a6576);font-weight:600}.wa-tab td.esp{color:#1a9e55;font-weight:700}
 .wa-rts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.wa-rts li.venc small{color:var(--bad,#b8322b)}.wa-rts small{color:var(--muted,#5a6576)}
+.wa-anexo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px}.wa-anexo small{color:var(--muted,#5a6576)}.wa-anexo .lnk{margin-left:auto}
+label.wa-raio{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.wa-foto{display:block;border:0;padding:0;background:none;cursor:zoom-in;margin-bottom:4px}.wa-foto img{max-width:240px;max-height:240px;border-radius:8px;display:block;min-width:60px;min-height:40px;background:var(--surface-2,#eef1f5)}
+.wa-doc-ok{display:block;color:#1a9e55;font-size:11px}
+.wa-arq{grid-template-columns:28px minmax(0,1fr) auto auto auto}.wa-bib{align-self:flex-start;cursor:pointer;margin-bottom:6px}
+.wa-rp .wa-rp-arq{display:flex;flex-direction:row;gap:8px;align-items:center;align-self:stretch;justify-content:flex-start;font-size:12px;color:var(--muted,#5a6576);margin:0}.wa-rp-arq select{width:auto;max-width:360px}
 .wa-lnks{display:flex;gap:14px;flex-wrap:wrap}.wa-painel .prev{white-space:pre-wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:8px;margin:0;font-size:13px}
 .wa-painel{display:flex;flex-direction:column;gap:8px}.wa-painel small{color:var(--muted,#5a6576)}
 .wa-painel label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:460px}
