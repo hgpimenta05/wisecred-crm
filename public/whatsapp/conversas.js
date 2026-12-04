@@ -361,7 +361,12 @@ async function subirArquivo(f, pasta){
   if(f.size > LIMITE[t] * 1048576) { aviso(`${f.name}: grande demais. Limite da Meta para ${({image:'foto',video:'vídeo',audio:'áudio',document:'documento'})[t]}: ${LIMITE[t]} MB.`, true); return null; }
   if(!emp){ aviso('Não foi possível identificar a empresa. Recarregue a página.', true); return null; }
   const caminho = `${emp}/${pasta}/${Date.now()}-${Math.random().toString(36).slice(2,8)}-${nomeSeguro(f.name)}`;
-  const r = await sb.storage.from('whatsapp').upload(caminho, f, { contentType:mime, upsert:false });
+  let dados, r;
+  try { dados = new Blob([await f.arrayBuffer()], { type:mime }); }   // lê antes: no celular o arquivo escolhido some depois que a tela redesenha
+  catch(e){ aviso('Não foi possível ler o arquivo. Escolha de novo.', true); return null; }
+  try { r = await Promise.race([ sb.storage.from('whatsapp').upload(caminho, dados, { contentType:mime, upsert:false }),
+    new Promise((_, n) => setTimeout(() => n(new Error('A internet demorou demais para enviar o arquivo. Tente de novo.')), 120e3)) ]); }
+  catch(e){ aviso(e.message || String(e), true); return null; }
   if(r.error){ aviso('Não foi possível subir o arquivo: ' + r.error.message, true); return null; }
   return { caminho, mime, nome:f.name, tamanho:f.size };
 }
@@ -373,10 +378,14 @@ const fmtSeg = n => Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
 async function gravarInicio(){
   if(WA.grav) return;
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
-  catch(e){ return aviso(e && e.name === 'NotFoundError' ? 'Nenhum microfone encontrado neste computador.'
-    : 'O microfone está bloqueado para este site. Clique no cadeado ao lado do endereço, ligue "Microfone" e clique no 🎤 de novo.', true); }
+  catch(e){ const n = (e && e.name) || '';
+    return aviso(n === 'NotFoundError' ? 'Nenhum microfone encontrado neste aparelho.'
+      : n === 'NotReadableError' ? 'O microfone está sendo usado por outro aplicativo (ligação, gravador...). Feche o outro e tente de novo.'
+      : n === 'NotAllowedError' ? 'O navegador não liberou o microfone. Toque no cadeado ao lado do endereço, ligue "Microfone", recarregue a página e tente de novo. No Android, confira também em Configurações › Apps › Chrome › Permissões › Microfone.'
+      : 'Não foi possível usar o microfone (' + (n || e) + ').', true); }
   const tipo = ['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/mp4'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
-  const rec = new MediaRecorder(stream, tipo ? { mimeType:tipo } : undefined), partes = [];
+  let rec; try { rec = new MediaRecorder(stream, tipo ? { mimeType:tipo } : undefined); } catch(e){ stream.getTracks().forEach(t => t.stop()); return aviso('Este navegador não consegue gravar áudio (' + (e.name || e) + ').', true); }
+  const partes = [];
   rec.ondataavailable = e => { if(e.data && e.data.size) partes.push(e.data); };
   WA.grav = { conversa:WA.sel, rec, stream, partes, seg:0, ini:Date.now() };
   WA.grav.timer = setInterval(() => { const g = WA.grav; if(!g) return; g.seg = Math.floor((Date.now() - g.ini)/1000);
@@ -689,7 +698,7 @@ window.WA_ACTS = {
   'wa-grav-enviar': async () => { const r = await gravarParar(); if(!r) return; redesenha();
     if(r.seg < 1) return aviso('Áudio muito curto.', true);
     let f; try { f = await arquivoDeAudio(r.blob, r.seg); } catch(e){ return aviso(e.message, true); }
-    WA.subindo = true; redesenha(); const a = await subirArquivo(f, 'saida'); WA.subindo = false; redesenha(); if(!a) return;
+    WA.subindo = true; redesenha(); let a = null; try { a = await subirArquivo(f, 'saida'); } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; redesenha(); if(!a) return;
     await enviar({ conversa_id:r.conversa, midia:{ caminho:a.caminho, mime:a.mime, nome:a.nome } }); },
   'wa-anexo-rm': () => { delete WA.anexo[WA.sel]; redesenha(); },
   'wa-arq-ver': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
@@ -773,9 +782,9 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
 document.addEventListener('change', async ev => { const t = ev.target;
-  if(t.matches('[data-wa-file]')){ const f = t.files[0]; t.value = ''; if(!f) return; const id = WA.sel; WA.subindo = true; redesenha();
-    const a = await subirArquivo(f, 'saida'); WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
-  if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; t.value = ''; let ok = 0;
+  if(t.matches('[data-wa-file]')){ const f = t.files[0]; if(!f) return; const id = WA.sel; WA.subindo = true;
+    let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
+  if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; let ok = 0;
     for(const f of fs){ aviso(`Enviando ${f.name}…`); const a = await subirArquivo(f, 'biblioteca'); if(!a) continue;
       const r = await sb.from('wa_arquivos').insert({ nome: f.name.replace(/\.[^.]+$/, '').slice(0,120) || f.name, caminho:a.caminho, mime:a.mime, tamanho:a.tamanho });
       if(r.error){ sb.storage.from('whatsapp').remove([a.caminho]); aviso(r.error.message, true); } else ok++; }
