@@ -373,7 +373,8 @@ const fmtSeg = n => Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
 async function gravarInicio(){
   if(WA.grav) return;
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
-  catch(e){ return aviso('O navegador não liberou o microfone. Clique no cadeado ao lado do endereço e permita o microfone.', true); }
+  catch(e){ return aviso(e && e.name === 'NotFoundError' ? 'Nenhum microfone encontrado neste computador.'
+    : 'O microfone está bloqueado para este site. Clique no cadeado ao lado do endereço, ligue "Microfone" e clique no 🎤 de novo.', true); }
   const tipo = ['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/mp4'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   const rec = new MediaRecorder(stream, tipo ? { mimeType:tipo } : undefined), partes = [];
   rec.ondataavailable = e => { if(e.data && e.data.size) partes.push(e.data); };
