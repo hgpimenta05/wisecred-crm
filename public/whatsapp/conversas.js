@@ -8,7 +8,7 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{} };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{} };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -43,14 +43,15 @@ async function carregar(){
 }
 // Etiquetas e mensagens rápidas (se a tabela ainda não existir, a tela segue sem elas)
 async function carregarListas(){
-  const [et, rp, fe, mo, eq] = await Promise.all([
+  const [et, rp, fe, mo, eq, rt] = await Promise.all([
     sb.from('wa_etiquetas').select('id,nome,cor,ordem').order('ordem').order('nome'),
     sb.from('wa_respostas').select('id,atalho,texto,dono,criado_por').order('atalho'),
     sb.from('wa_funil_etapas').select('id,nome,cor,ordem,tipo').order('ordem').order('nome'),
     sb.from('wa_motivos').select('id,nome,ordem').order('ordem').order('nome'),
     sb.rpc('wa_equipe'),
+    sb.from('wa_retornos').select('*').is('feito_em', null).order('quando').limit(500),
   ]);
-  if(!mo.error) WA.motivos = mo.data; if(!eq.error) WA.equipe = eq.data || [];
+  if(!mo.error) WA.motivos = mo.data; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
 }
 function assinar(){
@@ -74,7 +75,10 @@ function assinar(){
       const l = WA.notas[n.conversa_id]; if(!l || l.some(x => x.id === n.id)) return; l.push(n); if(n.conversa_id === WA.sel){ redesenha(); rolarFim(); } })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_motivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_funil_etapas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_retornos'}, () => { clearTimeout(WA._tr); WA._tr = setTimeout(recarregarRetornos, 300); })
     .subscribe();
+  if(!WA._relogio) WA._relogio = setInterval(avisarRetornos, 60e3);
+  setTimeout(avisarRetornos, 3000);
 }
 async function abrir(id){
   WA.sel = id; WA.nova = null; WA.acao = null; redesenha();
@@ -107,7 +111,12 @@ async function atualizar(id, campos){
 }
 
 /* ---------- tela ---------- */
-const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['encerradas','Encerradas']];
+const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['esperando','Cliente esperando'],['fixadas','Fixadas'],['retornos','Retornos'],['encerradas','Encerradas']];
+// Cliente esperando = a última mensagem da conversa foi dele (ninguém respondeu ainda)
+const esperando = c => c.status !== 'encerrada' && !!c.ultima_entrada_em && (!c.ultima_msg_em || new Date(c.ultima_entrada_em).getTime() >= new Date(c.ultima_msg_em).getTime() - 1000);
+const fixada = c => (c.fixada_por||[]).includes(eu());
+const retornosDe = id => WA.retornos.filter(r => r.conversa_id === id);
+const vencido = r => new Date(r.quando).getTime() <= Date.now();
 function listaFiltrada(funil){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
   return WA.conversas.filter(c => {
@@ -116,11 +125,15 @@ function listaFiltrada(funil){
     if(WA.filtro === 'minhas' && c.atendente !== eu()) return false;
     if(WA.filtro === 'fila' && c.atendente) return false;
     if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
+    if(WA.filtro === 'esperando' && !esperando(c)) return false;
+    if(WA.filtro === 'fixadas' && !fixada(c)) return false;
+    if(WA.filtro === 'retornos' && !retornosDe(c.id).length) return false;
     if(WA.fTag && !(c.etiquetas||[]).includes(WA.fTag)) return false;
     if(q && !nomeConv(c).toLowerCase().includes(q) && !(qd && c.wa_id.includes(qd))) return false;
     return true;
-  });
+  }).sort((a,b) => (fixada(b) - fixada(a)) || (WA.filtro === 'retornos' ? proxRetorno(a).localeCompare(proxRetorno(b)) : 0));
 }
+const proxRetorno = c => (retornosDe(c.id)[0] || {}).quando || '9';
 
 window.vConversas = function(){
   if(!window.sb) return `<div class="head"><div><h1>Conversas</h1><p>O WhatsApp aparece aqui quando o sistema estiver no servidor próprio, com login.</p></div></div>`;
@@ -139,7 +152,7 @@ window.vConversas = function(){
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
-    <section class="wa-chat">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : `<p class="wa-vazio">Escolha uma conversa à esquerda.</p>`}</section>
+    <section class="wa-chat">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : telaPainel()}</section>
   </div>`}`;
 };
 
@@ -180,8 +193,8 @@ function barraFunil(c){
 
 const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
   <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
-  <span class="tx"><b>${esc(nomeConv(c))}</b><small>${esc(c.ultima_msg_texto || '')}</small>${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
-  <span class="mt"><small>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
+  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}</b><small>${esc(c.ultima_msg_texto || '')}</small>${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
+  <span class="mt"><small${esperando(c) ? ' class="esp" title="Cliente esperando resposta"' : ''}>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
 
 function telaChat(){
   const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return '';
@@ -191,6 +204,9 @@ function telaChat(){
   return `<header class="wa-topo">
       <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}</small></div>
       <div class="wa-acoes">
+        ${WA.temFila ? `<button class="btn ic${fixada(c)?' on':''}" data-act="wa-fixar" title="${fixada(c)?'Desafixar':'Fixar no topo da lista'}" aria-label="${fixada(c)?'Desafixar':'Fixar'}">📌</button>
+        <button class="btn ic" data-act="wa-naolida" title="Marcar como não lida" aria-label="Marcar como não lida">●</button>
+        <button class="btn ic" data-act="wa-acao" data-v="retorno" title="Agendar retorno" aria-label="Agendar retorno">⏰</button>` : ''}
         ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button>`
               : `<button class="btn" data-act="wa-ligar-cliente">Ligar a um cliente</button>`}
         ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
@@ -200,6 +216,8 @@ function telaChat(){
       </div></header>
     ${barraEtiquetas(c)}
     ${barraFunil(c)}
+    ${retornosDe(c.id).map(r => `<div class="wa-faixa ${vencido(r)?'ruim':'cinza'} wa-faixa-rt"><span>⏰ Retorno ${vencido(r)?'vencido desde':'em'} <b>${quando(r.quando)}</b> para ${esc(nomeLogin(r.dono))}${r.texto ? ': ' + esc(r.texto) : ''}</span>
+      <span><button class="lnk" data-act="wa-rt-feito" data-id="${r.id}">Feito</button> · <button class="lnk" data-act="wa-rt-apagar" data-id="${r.id}">Apagar</button></span></div>`).join('')}
     ${c.optout_em ? `<div class="wa-faixa ruim">O cliente pediu para não receber mensagens em ${new Date(c.optout_em).toLocaleDateString('pt-BR')}. Envio bloqueado. <button class="lnk" data-act="wa-optin">Cliente pediu para voltar</button></div>` : ''}
     ${c.status === 'encerrada' && c.motivo_encerramento ? `<div class="wa-faixa cinza">Encerrada${c.encerrada_em ? ' em ' + new Date(c.encerrada_em).toLocaleDateString('pt-BR') : ''}${c.encerrada_por ? ' por ' + esc(c.encerrada_por.split('@')[0]) : ''}. Motivo: <b>${esc(c.motivo_encerramento)}</b></div>` : ''}
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : linhaDoTempo(c.id) || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
@@ -238,7 +256,49 @@ function painelAcao(c){
     <label>Motivo<select data-wa-f="motivo"><option value="">Escolha…</option>${WA.motivos.map(m => `<option${f.motivo===m.nome?' selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Observação (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: pedir extrato atualizado em março"></label>
     <div class="wa-acoes"><button class="btn pri" data-act="wa-encerrar">Encerrar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+  if(WA.acao === 'retorno'){ if(!f.quando) f.quando = amanha9();
+    return `<div class="wa-painel"><b>Agendar retorno</b><small>Lembrete para retomar este cliente. Quem for o responsável recebe um aviso na hora.</small>
+    <label>Quando<input type="datetime-local" data-wa-f="quando" value="${esc(f.quando)}"></label>
+    <label>Lembrete (opcional)<input data-wa-f="texto" value="${esc(f.texto||'')}" placeholder="Ex.: ligar depois do pagamento do dia 5"></label>
+    ${WA.equipe.length > 1 ? `<label>Responsável<select data-wa-f="dono">${WA.equipe.map(p => `<option value="${esc(p.login)}"${(f.dono||eu())===p.login?' selected':''}>${esc(p.nome)}${p.login===eu()?' (eu)':''}</option>`).join('')}</select></label>` : ''}
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-rt-salvar">Agendar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`; }
   return '';
+}
+const amanha9 = () => { const d = new Date(Date.now() + 864e5); d.setHours(9,0,0,0); return localDT(d); };
+const localDT = d => new Date(d.getTime() - d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+
+/* ---------- retornos e painel ---------- */
+async function recarregarRetornos(){
+  const r = await sb.from('wa_retornos').select('*').is('feito_em', null).order('quando').limit(500);
+  if(!r.error){ WA.retornos = r.data || []; redesenha(); }
+}
+function avisarRetornos(){
+  if(!WA.retornos.length) return;
+  WA.retornos.filter(r => r.dono === eu() && vencido(r) && !WA.avisados[r.id]).slice(0,3).forEach(r => {
+    WA.avisados[r.id] = true; const c = WA.conversas.find(x => x.id === r.conversa_id);
+    aviso(`⏰ Retorno: ${c ? nomeConv(c) : 'cliente'}${r.texto ? ' · ' + r.texto : ''}`);
+  });
+}
+function telaPainel(){
+  const ab = WA.conversas.filter(c => c.status !== 'encerrada'), hoje = new Date().toDateString();
+  const enc = WA.conversas.filter(c => c.status === 'encerrada' && c.encerrada_em && new Date(c.encerrada_em).toDateString() === hoje);
+  const num = (n, t, f) => `<button class="wa-num" data-act="wa-filtro" data-v="${f}"><b>${n}</b><small>${t}</small></button>`;
+  const pessoas = {};
+  ab.forEach(c => { const k = c.atendente || ''; const p = pessoas[k] = pessoas[k] || { ab:0, nl:0, esp:0, enc:0 }; p.ab++; if(c.nao_lidas) p.nl++; if(esperando(c)) p.esp++; });
+  enc.forEach(c => { const k = c.encerrada_por || c.atendente || ''; (pessoas[k] = pessoas[k] || { ab:0, nl:0, esp:0, enc:0 }).enc++; });
+  const linhas = Object.entries(pessoas).sort((a,b) => (a[0]==='') - (b[0]==='') || b[1].ab - a[1].ab);
+  const fimHoje = new Date(); fimHoje.setHours(23,59,59,999);
+  const rts = WA.retornos.filter(r => new Date(r.quando) <= fimHoje).slice(0, 30);
+  return `<div class="wa-painel-geral">
+    <h3>Painel do atendimento</h3>
+    <div class="wa-nums">${num(ab.filter(c => c.nao_lidas).length,'com mensagem não lida','naolidas')}${num(ab.filter(esperando).length,'cliente esperando resposta','esperando')}${num(ab.filter(c => !c.atendente).length,'sem atendente','fila')}${num(ab.length,'abertas','todas')}${num(enc.length,'encerradas hoje','encerradas')}</div>
+    <h4>Por atendente</h4>
+    ${linhas.length ? `<table class="wa-tab"><thead><tr><th>Atendente</th><th>Abertas</th><th>Não lidas</th><th>Esperando</th><th>Encerradas hoje</th></tr></thead><tbody>
+      ${linhas.map(([l,p]) => `<tr><td>${l ? esc(nomeLogin(l)) : '<i>Sem atendente</i>'}</td><td>${p.ab}</td><td>${p.nl || ''}</td><td${p.esp ? ' class="esp"' : ''}>${p.esp || ''}</td><td>${p.enc || ''}</td></tr>`).join('')}</tbody></table>` : '<p class="wa-vazio">Nenhuma conversa aberta.</p>'}
+    <h4>Retornos para hoje${rts.some(vencido) ? ' e atrasados' : ''}</h4>
+    ${rts.length ? `<ul class="wa-rts">${rts.map(r => { const c = WA.conversas.find(x => x.id === r.conversa_id);
+      return `<li class="${vencido(r)?'venc':''}"><button class="lnk" data-act="wa-abrir" data-id="${r.conversa_id}">${esc(c ? nomeConv(c) : 'Conversa')}</button> <small>${quando(r.quando)} · ${esc(nomeLogin(r.dono))}${r.texto ? ' · ' + esc(r.texto) : ''}</small></li>`; }).join('')}</ul>` : '<p class="wa-nota">Nenhum retorno para hoje.</p>'}
+    <p class="wa-nota">Escolha uma conversa à esquerda para abrir.</p></div>`;
 }
 async function rpc(nome, args, ok){
   const r = await sb.rpc(nome, args); if(r.error){ aviso(r.error.message, true); return false; }
@@ -483,6 +543,21 @@ window.WA_ACTS = {
     const corpo = WA.nova ? { conta_id:WA.nova.conta_id, telefone:WA.nova.telefone, cliente_id:WA.nova.cliente_id, template, texto } : { conversa_id:WA.sel, template, texto };
     const ok = await enviar(corpo); if(!ok) return;
     WA.tpl = {}; if(WA.nova){ WA.nova = null; await carregar(); WA.carregado = true; abrir(ok.conversa_id); } },
+  'wa-fixar': async () => { const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return; const on = !fixada(c);
+    if(await rpc('wa_fixar', { p_conversa:c.id, p_fixar:on }, on ? 'Conversa fixada no topo.' : 'Conversa desafixada.')){
+      c.fixada_por = on ? [...(c.fixada_por||[]).filter(x => x !== eu()), eu()] : (c.fixada_por||[]).filter(x => x !== eu()); redesenha(); } },
+  'wa-naolida': async () => { const id = WA.sel;
+    if(await rpc('wa_marcar_nao_lida', { p_conversa:id }, 'Marcada como não lida.')){ const c = WA.conversas.find(x => x.id === id); if(c) c.nao_lidas = Math.max(c.nao_lidas||0, 1); WA.sel = null; WA.acao = null; redesenha(); } },
+  'wa-rt-salvar': async el => { const f = WA.form; const q = f.quando || (document.querySelector('[data-wa-f=quando]')||{}).value;
+    const d = q && new Date(q); if(!d || isNaN(d)) return aviso('Escolha a data e a hora do retorno.', true);
+    el.disabled = true; const dono = f.dono || eu();
+    const r = await sb.from('wa_retornos').insert({ conversa_id:WA.sel, quando:d.toISOString(), texto:(f.texto||'').trim() || null, dono });
+    if(r.error){ el.disabled = false; return aviso(r.error.message, true); }
+    aviso('Retorno agendado para ' + quando(d.toISOString()) + (dono !== eu() ? ' (' + nomeLogin(dono) + ')' : '') + '.'); WA.acao = null; await recarregarRetornos(); },
+  'wa-rt-feito': async el => { const r = await sb.from('wa_retornos').update({ feito_em:new Date().toISOString() }).eq('id', el.dataset.id);
+    if(r.error) return aviso(r.error.message, true); aviso('Retorno concluído.'); await recarregarRetornos(); },
+  'wa-rt-apagar': async el => { if(!confirm('Apagar este retorno?')) return; const r = await sb.from('wa_retornos').delete().eq('id', el.dataset.id);
+    if(r.error) return aviso(r.error.message, true); await recarregarRetornos(); },
   'wa-assumir': () => atualizar(WA.sel, { atendente: eu() }),
   'wa-status': el => atualizar(WA.sel, { status: el.dataset.v }),
   'wa-acao': el => { WA.acao = el.dataset.v || null; WA.form = {}; redesenha(); if(WA.acao === 'nota') requestAnimationFrame(() => { const t = document.querySelector('[data-wa-nota]'); if(t) t.focus(); }); },
@@ -630,6 +705,16 @@ const CSS = `<style>
 .wa-b.nota{align-self:center;background:#fff7d6;border-color:#f1dc8a;color:#5c4a00;max-width:80%}
 .wa-evento{align-self:center;font-size:11.5px;color:var(--muted,#5a6576);background:var(--surface,#fff);border:1px dashed var(--line,#dce1e9);border-radius:999px;padding:3px 10px;text-align:center}
 .wa-faixa.cinza{background:var(--surface-2,#eef1f5);color:var(--muted,#5a6576);margin:8px 14px 0}
+.btn.ic{padding:4px 9px}.btn.ic.on{background:var(--accent-soft,#e6ebfa);border-color:var(--accent,#2747b8)}
+.wa-rt{font-weight:400;font-size:11px;color:var(--muted,#5a6576)}.wa-rt.venc{color:var(--bad,#b8322b);font-weight:600}
+.wa-item .mt small.esp{color:#1a9e55;font-weight:700}
+.wa-faixa-rt{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.wa-painel-geral{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px}.wa-painel-geral h3{margin:0}.wa-painel-geral h4{margin:8px 0 0;font-size:14px}
+.wa-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.wa-num{border:1px solid var(--line,#dce1e9);border-radius:10px;background:var(--surface,#fff);padding:10px;text-align:left;cursor:pointer;color:inherit;font:inherit;display:flex;flex-direction:column}
+.wa-num b{font-size:22px}.wa-num small{color:var(--muted,#5a6576);font-size:12px}
+.wa-tab{width:100%;border-collapse:collapse;font-size:13px}.wa-tab th,.wa-tab td{padding:6px 8px;border-bottom:1px solid var(--line,#eef1f5);text-align:left}.wa-tab th{font-size:12px;color:var(--muted,#5a6576);font-weight:600}.wa-tab td.esp{color:#1a9e55;font-weight:700}
+.wa-rts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.wa-rts li.venc small{color:var(--bad,#b8322b)}.wa-rts small{color:var(--muted,#5a6576)}
 .wa-painel{display:flex;flex-direction:column;gap:8px}.wa-painel small{color:var(--muted,#5a6576)}
 .wa-painel label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:460px}
 .wa-painel.nota textarea{background:#fffbea;border-color:#f1dc8a}
