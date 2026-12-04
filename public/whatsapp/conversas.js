@@ -252,10 +252,20 @@ async function recarregarConversa(id){
   redesenha(); rolarFim();
 }
 
+// Texto do modelo com as variáveis preenchidas ({{1}}, {{2}}...)
+const preencheModelo = (corpo, vars) => (corpo||'').replace(/\{\{(\d+)\}\}/g, (x, n) => (vars||[])[n-1] ?? x);
+// Mensagens antigas de modelo guardavam só "[modelo] nome": monta o texto pelo cadastro do modelo
+const textoMsg = m => {
+  if(m.template && (!m.texto || m.texto.startsWith('[modelo] '))){
+    const t = WA.templates.find(x => x.nome === m.template.nome && (!m.template.idioma || x.idioma === m.template.idioma)) || WA.templates.find(x => x.nome === m.template.nome);
+    if(t && t.corpo) return preencheModelo(t.corpo, m.template.variaveis);
+  }
+  return m.texto || '';
+};
 const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
   ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? 'Abrir arquivo' : 'Arquivo ainda baixando…'}</button>` : ''}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
-  <p>${esc(m.texto || '').replace(/\n/g,'<br>')}</p>
+  <p>${esc(textoMsg(m)).replace(/\n/g,'<br>')}</p>
   <small class="h">${m.direcao==='saida' && m.enviado_por ? esc(m.enviado_por.split('@')[0]) + ' · ' : ''}${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
   ${m.status==='failed' ? `<small class="erro">${esc((m.erro && (m.erro[0]||m.erro).message) || 'Não enviada')}</small>` : ''}</div>`;
 
@@ -469,8 +479,8 @@ window.WA_ACTS = {
   'wa-enviar-modelo': async el => { const t = WA.templates.find(x => x.id === el.dataset.tpl); const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length;
     const vars = Array.from({length:n}, (_,i) => ((WA.tpl.vars||[])[i]||'').trim());
     if(vars.some(v => !v)) return aviso('Preencha todas as variáveis do modelo.', true);
-    const template = { nome:t.nome, idioma:t.idioma, variaveis:vars };
-    const corpo = WA.nova ? { conta_id:WA.nova.conta_id, telefone:WA.nova.telefone, cliente_id:WA.nova.cliente_id, template } : { conversa_id:WA.sel, template };
+    const template = { nome:t.nome, idioma:t.idioma, variaveis:vars }, texto = preencheModelo(t.corpo, vars) || null;
+    const corpo = WA.nova ? { conta_id:WA.nova.conta_id, telefone:WA.nova.telefone, cliente_id:WA.nova.cliente_id, template, texto } : { conversa_id:WA.sel, template, texto };
     const ok = await enviar(corpo); if(!ok) return;
     WA.tpl = {}; if(WA.nova){ WA.nova = null; await carregar(); WA.carregado = true; abrir(ok.conversa_id); } },
   'wa-assumir': () => atualizar(WA.sel, { atendente: eu() }),
