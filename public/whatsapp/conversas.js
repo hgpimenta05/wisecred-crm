@@ -7,7 +7,7 @@
 (function(){
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
-  etiquetas:[], respostas:[], fTag:'', cad:false, sug:null };
+  etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -42,11 +42,12 @@ async function carregar(){
 }
 // Etiquetas e mensagens rápidas (se a tabela ainda não existir, a tela segue sem elas)
 async function carregarListas(){
-  const [et, rp] = await Promise.all([
+  const [et, rp, fe] = await Promise.all([
     sb.from('wa_etiquetas').select('id,nome,cor,ordem').order('ordem').order('nome'),
     sb.from('wa_respostas').select('id,atalho,texto,dono,criado_por').order('atalho'),
+    sb.from('wa_funil_etapas').select('id,nome,cor,ordem,tipo').order('ordem').order('nome'),
   ]);
-  if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data;
+  if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
 }
 function assinar(){
   if(WA.canal || !sb.channel) return;
@@ -65,6 +66,7 @@ function assinar(){
     })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_etiquetas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_respostas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_funil_etapas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .subscribe();
 }
 async function abrir(id){
@@ -95,10 +97,11 @@ async function atualizar(id, campos){
 
 /* ---------- tela ---------- */
 const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['encerradas','Encerradas']];
-function listaFiltrada(){
+function listaFiltrada(funil){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
   return WA.conversas.filter(c => {
-    if(WA.filtro === 'encerradas' ? c.status !== 'encerrada' : c.status === 'encerrada') return false;
+    if(funil){ if(c.status === 'encerrada' && (etapaDe(c)||{}).tipo === 'aberto') return false; }
+    else if(WA.filtro === 'encerradas' ? c.status !== 'encerrada' : c.status === 'encerrada') return false;
     if(WA.filtro === 'minhas' && c.atendente !== eu()) return false;
     if(WA.filtro === 'fila' && c.atendente) return false;
     if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
@@ -117,8 +120,8 @@ window.vConversas = function(){
   if(WA.sug) requestAnimationFrame(desenharSug);
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions"><button class="btn" data-act="wa-cad">Etiquetas e respostas</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
-  <div class="wa">
+    <div class="actions">${WA.etapas.length ? `<button class="btn" data-act="wa-modo">${WA.modo === 'funil' ? 'Ver conversas' : 'Ver funil'}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  ${WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
@@ -126,8 +129,43 @@ window.vConversas = function(){
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
     <section class="wa-chat">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : `<p class="wa-vazio">Escolha uma conversa à esquerda.</p>`}</section>
-  </div>`;
+  </div>`}`;
 };
+
+/* ---------- funil (Kanban) ---------- */
+const dinheiro = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', {style:'currency', currency:'BRL', maximumFractionDigits:0});
+const etapaDe = c => WA.etapas.find(e => e.id === c.etapa_id) || WA.etapas[0];
+const diasNa = c => { const d = Math.floor((Date.now() - new Date(c.etapa_desde || c.criado_em).getTime()) / 864e5); return !isFinite(d) ? '—' : d < 1 ? 'hoje' : d + 'd'; };
+function telaFunil(){
+  const tipoEt = Object.fromEntries(WA.etapas.map(e => [e.id, e.tipo]));
+  const cards = listaFiltrada(true);
+  const porEtapa = Object.fromEntries(WA.etapas.map(e => [e.id, []]));
+  cards.forEach(c => { const e = etapaDe(c); if(e) porEtapa[e.id].push(c); });
+  return `<div class="wa-funil-filtros">
+      <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
+      <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas').map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
+      ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
+      <small class="wa-nota">Arraste o cartão para mudar de etapa. Clique para abrir a conversa.</small></div>
+  <div class="wa-quadro">${WA.etapas.map(e => { const cs = porEtapa[e.id].sort((a,b) => (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''));
+    const soma = cs.reduce((t,c) => t + (Number(c.valor_estimado)||0), 0);
+    return `<section class="wa-col" data-coluna="${e.id}" style="--cor:${e.cor}">
+      <header><span class="n">${cs.length}</span><b title="${esc(e.nome)}">${esc(e.nome)}</b>${e.tipo !== 'aberto' ? `<em class="${e.tipo}">${e.tipo === 'ganho' ? 'ganho' : 'perdido'}</em>` : ''}${soma ? `<small>${dinheiro(soma)}</small>` : ''}</header>
+      <div class="wa-cards">${cs.map(cartao).join('') || '<p class="wa-vazio">Arraste um cartão para cá.</p>'}</div></section>`; }).join('')}</div>`;
+}
+const cartao = c => `<article class="wa-card" draggable="true" data-card="${c.id}" data-act="wa-card" data-id="${c.id}" tabindex="0">
+  ${(c.etiquetas||[]).length ? `<div class="wa-tgs">${c.etiquetas.slice(0,4).map(n => chip(n)).join('')}${c.etiquetas.length > 4 ? `<span class="wa-tg mais">+${c.etiquetas.length-4}</span>` : ''}</div>` : ''}
+  <b>${esc(nomeConv(c))}</b>
+  <small class="ult">${esc(c.ultima_msg_texto || '')}</small>
+  <div class="rod"><span>${c.atendente ? esc(c.atendente.split('@')[0]) : 'sem atendente'}</span>${c.valor_estimado ? `<span class="v">${dinheiro(c.valor_estimado)}</span>` : ''}${c.qualificacao ? `<span class="q ${c.qualificacao}">${c.qualificacao === 'qualificado' ? '✓ qualif.' : '✕ desqualif.'}</span>` : ''}<span title="Tempo nesta etapa">⏱ ${diasNa(c)}</span>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : ''}</div></article>`;
+
+function barraFunil(c){
+  if(!WA.etapas.length) return '';
+  const e = etapaDe(c);
+  return `<div class="wa-funilbar"><label>Etapa<select data-wa-etapa>${WA.etapas.map(x => `<option value="${x.id}"${x.id===(e&&e.id)?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
+    <label>Valor estimado<input data-wa-valor inputmode="decimal" placeholder="R$ 0" value="${c.valor_estimado != null ? esc(Number(c.valor_estimado).toLocaleString('pt-BR')) : ''}"></label>
+    <label>Qualificação<select data-wa-qualif><option value="">—</option><option value="qualificado"${c.qualificacao==='qualificado'?' selected':''}>Qualificado</option><option value="desqualificado"${c.qualificacao==='desqualificado'?' selected':''}>Desqualificado</option></select></label>
+    <small>há ${diasNa(c).replace('hoje','menos de 1 dia')} nesta etapa</small></div>`;
+}
 
 const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
   <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
@@ -149,6 +187,7 @@ function telaChat(){
         ${c.status === 'encerrada' ? `<button class="btn" data-act="wa-status" data-v="aberta">Reabrir</button>` : `<button class="btn" data-act="wa-status" data-v="encerrada">Encerrar</button>`}
       </div></header>
     ${barraEtiquetas(c)}
+    ${barraFunil(c)}
     ${c.optout_em ? `<div class="wa-faixa ruim">O cliente pediu para não receber mensagens em ${new Date(c.optout_em).toLocaleDateString('pt-BR')}. Envio bloqueado. <button class="lnk" data-act="wa-optin">Cliente pediu para voltar</button></div>` : ''}
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : msgs.map(balao).join('') || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
     <footer class="wa-rodape">${c.optout_em ? '' : aberta ? `
@@ -220,14 +259,29 @@ function telaCad(){
       <select name="dono" aria-label="Quem usa"${d}>${ed || souMaster() ? `<option value="equipe"${!r.dono?' selected':''}>Equipe toda</option>` : ''}<option value="eu"${r.dono?' selected':''}>${r.dono && !meu(r) ? esc(r.dono.split('@')[0]) : 'Só para mim'}</option></select></div>
     <textarea name="texto" rows="2" placeholder="Texto da mensagem. Use {nome} para o primeiro nome do cliente."${d}>${esc(r.texto||'')}</textarea>
     ${d ? '' : `<div class="wa-acoes"><button class="btn${r.id?'':' pri'}" data-act="wa-rp-salvar">${r.id ? 'Salvar' : 'Adicionar'}</button>${r.id ? `<button class="btn" data-act="wa-rp-apagar">Apagar</button>` : ''}</div>`}</div>`; };
-  return `<header class="wa-topo"><div><b>Etiquetas e mensagens rápidas</b><small>${ed ? 'Valem para a equipe toda.' : 'Você pode criar mensagens rápidas só suas. As da equipe e as etiquetas, quem edita o atendimento cuida.'}</small></div>
+  return `<header class="wa-topo"><div><b>Ajustes do atendimento</b><small>${ed ? 'Valem para a equipe toda.' : 'Você pode criar mensagens rápidas só suas. As da equipe e as etiquetas, quem edita o atendimento cuida.'}</small></div>
     <div class="wa-acoes"><button class="btn" data-act="wa-cad">Voltar às conversas</button></div></header>
   <div class="wa-msgs wa-cfg">
     <div class="wa-conta"><h3>Etiquetas (${WA.etiquetas.length})</h3><p class="wa-nota">Aparecem na lista e no topo da conversa, e servem de filtro. Renomear ou apagar aqui muda em todas as conversas.</p>
       ${WA.etiquetas.map(linhaEt).join('')}${ed ? linhaEt({}) : ''}</div>
+    <div class="wa-conta"><h3>Etapas do funil (${WA.etapas.length})</h3><p class="wa-nota">São as colunas do funil, na ordem em que aparecem. "Ganho" e "perdido" marcam o resultado. Conversa sem etapa entra na primeira coluna. Apagar uma etapa manda as conversas dela para a primeira.</p>
+      ${WA.etapas.map((e,i) => linhaEtapa(e, i, ed)).join('')}${ed ? linhaEtapa({}, -1, ed) : ''}</div>
     <div class="wa-conta"><h3>Mensagens rápidas (${WA.respostas.length})</h3><p class="wa-nota">Na conversa, digite <b>/</b> e o começo do atalho (por exemplo <b>/docs</b>) e escolha com Enter ou clique. Use <b>{nome}</b> no texto para o primeiro nome do cliente.</p>
       ${linhaRp({})}${WA.respostas.map(linhaRp).join('')}</div>
   </div>`;
+}
+const linhaEtapa = (e, i, ed) => { const dis = ed ? '' : ' disabled'; return `<div class="wa-et wa-etapa" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#2747b8')}" aria-label="Cor"${dis}>
+  <input name="nome" value="${esc(e.nome||'')}" placeholder="Nome da etapa" maxlength="40"${dis}>
+  <select name="tipo" aria-label="Resultado"${dis}>${[['aberto','Em andamento'],['ganho','Ganho'],['perdido','Perdido']].map(([k,t]) => `<option value="${k}"${(e.tipo||'aberto')===k?' selected':''}>${t}</option>`).join('')}</select>
+  ${ed ? `${e.id ? `<span class="ord"><button class="btn" data-act="wa-fe-mover" data-d="-1" aria-label="Subir"${i===0?' disabled':''}>↑</button><button class="btn" data-act="wa-fe-mover" data-d="1" aria-label="Descer"${i===WA.etapas.length-1?' disabled':''}>↓</button></span>` : '<span></span>'}
+  <button class="btn${e.id?'':' pri'}" data-act="wa-fe-salvar">${e.id ? 'Salvar' : 'Adicionar'}</button>${e.id ? `<button class="btn" data-act="wa-fe-apagar">Apagar</button>` : ''}` : ''}</div>`; };
+async function salvarEtapa(box){
+  const id = box.dataset.id, nome = box.querySelector('[name=nome]').value.trim(), cor = box.querySelector('[name=cor]').value, tipo = box.querySelector('[name=tipo]').value;
+  if(!nome) return aviso('Dê um nome à etapa.', true);
+  const ordem = WA.etapas.length ? Math.max(...WA.etapas.map(e => e.ordem)) + 1 : 0;
+  const r = id ? await sb.from('wa_funil_etapas').update({ nome, cor, tipo }).eq('id', id) : await sb.from('wa_funil_etapas').insert({ nome, cor, tipo, ordem });
+  if(r.error) return aviso(/duplicate|unique/i.test(r.error.message) ? 'Já existe uma etapa com esse nome.' : r.error.message, true);
+  await carregarListas(); aviso(id ? 'Etapa salva.' : 'Etapa criada.'); redesenha();
 }
 async function salvarEt(box){
   const id = box.dataset.id, nome = box.querySelector('[name=nome]').value.trim(), cor = box.querySelector('[name=cor]').value;
@@ -313,6 +367,20 @@ window.WA_ACTS = {
     WA.conversas.forEach(c => { c.etiquetas = (c.etiquetas||[]).filter(x => x !== e.nome); }); if(WA.fTag === e.nome) WA.fTag = '';
     await carregarListas(); aviso('Etiqueta apagada.'); redesenha(); },
   'wa-rp-salvar': el => salvarRp(el.closest('.wa-rp')),
+  'wa-modo': () => { WA.modo = WA.modo === 'funil' ? 'lista' : 'funil'; WA.cad = false; WA.config = false; WA.nova = null; redesenha(); },
+  'wa-card': (el, ev) => { if(WA._arrastou) return; WA.modo = 'lista'; WA.cad = false; abrir(el.dataset.id); },
+  'wa-fe-salvar': el => salvarEtapa(el.closest('.wa-etapa')),
+  'wa-fe-mover': async el => { const id = el.closest('.wa-etapa').dataset.id; const i = WA.etapas.findIndex(e => e.id === id), j = i + (+el.dataset.d);
+    if(i < 0 || j < 0 || j >= WA.etapas.length) return; const a = WA.etapas[i], b = WA.etapas[j];
+    const lista = WA.etapas.slice(); lista[i] = b; lista[j] = a;
+    const r = await Promise.all(lista.map((e, k) => e.ordem === k ? null : sb.from('wa_funil_etapas').update({ ordem:k }).eq('id', e.id)).filter(Boolean));
+    const err = r.find(x => x.error); if(err) return aviso(err.error.message, true);
+    await carregarListas(); redesenha(); },
+  'wa-fe-apagar': async el => { const id = el.closest('.wa-etapa').dataset.id; const e = WA.etapas.find(x => x.id === id); if(!e) return;
+    const n = WA.conversas.filter(c => c.etapa_id === id).length;
+    if(!confirm(`Apagar a etapa "${e.nome}"?${n ? ` ${n} ${n===1?'conversa volta':'conversas voltam'} para a primeira coluna.` : ''}`)) return;
+    const r = await sb.from('wa_funil_etapas').delete().eq('id', id); if(r.error) return aviso(r.error.message, true);
+    WA.conversas.forEach(c => { if(c.etapa_id === id) c.etapa_id = null; }); await carregarListas(); aviso('Etapa apagada.'); redesenha(); },
   'wa-rp-apagar': async el => { const id = el.closest('.wa-rp').dataset.id; const r0 = WA.respostas.find(x => x.id === id); if(!r0 || !confirm(`Apagar a mensagem rápida ${r0.atalho}?`)) return;
     const r = await sb.from('wa_respostas').delete().eq('id', id); if(r.error) return aviso(r.error.message, true);
     await carregarListas(); aviso('Mensagem apagada.'); redesenha(); },
@@ -373,6 +441,10 @@ document.addEventListener('change', ev => { const t = ev.target;
   else if(t.matches('[data-wa-nconta]')){ WA.nova.conta_id = t.value; redesenha(); }
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
   else if(t.matches('[data-wa-ftag]')){ WA.fTag = t.value; redesenha(); }
+  else if(t.matches('[data-wa-etapa]')) atualizar(WA.sel, { etapa_id: t.value });
+  else if(t.matches('[data-wa-qualif]')) atualizar(WA.sel, { qualificacao: t.value || null });
+  else if(t.matches('[data-wa-valor]')){ const s = t.value.replace(/[^\d,.-]/g,''); const v = s ? Number(s.replace(/\./g,'').replace(',','.')) : null;
+    if(s && !isFinite(v)) return aviso('Valor inválido.', true); atualizar(WA.sel, { valor_estimado: v }); }
   else if(t.matches('[data-wa-addtag]') && t.value){ const c = WA.conversas.find(x => x.id === WA.sel); if(c) atualizar(c.id, { etiquetas: [...(c.etiquetas||[]), t.value] }); } });
 document.addEventListener('keydown', ev => { if(!(ev.target.matches && ev.target.matches('[data-wa-txt]'))) return;
   if(WA.sug){
@@ -381,6 +453,21 @@ document.addEventListener('keydown', ev => { if(!(ev.target.matches && ev.target
     if(ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); return fecharSug(); }
   }
   if(ev.key === 'Enter' && !ev.shiftKey){ ev.preventDefault(); WA_ACTS['wa-enviar'](); } }, true);
+/* ---------- arrastar cartões do funil ---------- */
+document.addEventListener('dragstart', ev => { const c = ev.target.closest && ev.target.closest('[data-card]'); if(!c) return;
+  WA.arrasta = c.dataset.card; WA._arrastou = true; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', WA.arrasta); c.classList.add('arrastando'); });
+document.addEventListener('dragend', ev => { const c = ev.target.closest && ev.target.closest('[data-card]'); if(c) c.classList.remove('arrastando');
+  document.querySelectorAll('.wa-col.alvo').forEach(x => x.classList.remove('alvo')); WA.arrasta = null; setTimeout(() => { WA._arrastou = false; }, 50); });
+document.addEventListener('dragover', ev => { if(!WA.arrasta) return; const col = ev.target.closest && ev.target.closest('[data-coluna]'); if(!col) return;
+  ev.preventDefault(); document.querySelectorAll('.wa-col.alvo').forEach(x => x !== col && x.classList.remove('alvo')); col.classList.add('alvo'); });
+document.addEventListener('drop', ev => { const col = ev.target.closest && ev.target.closest('[data-coluna]'); if(!col || !WA.arrasta) return; ev.preventDefault();
+  const c = WA.conversas.find(x => x.id === WA.arrasta); const alvo = col.dataset.coluna; WA.arrasta = null;
+  document.querySelectorAll('.wa-col.alvo').forEach(x => x.classList.remove('alvo')); setTimeout(() => { WA._arrastou = false; }, 50); // o cartão é redesenhado e pode não receber o dragend
+  if(!c || (etapaDe(c)||{}).id === alvo) return redesenha();
+  const ant = { etapa_id: c.etapa_id, etapa_desde: c.etapa_desde }; c.etapa_id = alvo; c.etapa_desde = new Date().toISOString(); redesenha();
+  sb.from('wa_conversas').update({ etapa_id: alvo }).eq('id', c.id).select().single().then(r => {
+    if(r.error){ Object.assign(c, ant); aviso(r.error.message, true); return redesenha(); }
+    const i = WA.conversas.findIndex(x => x.id === c.id); if(i >= 0) WA.conversas[i] = r.data; redesenha(); }); });
 document.addEventListener('mousedown', ev => { if(ev.target.closest && ev.target.closest('.wa-raio, .wa-sug')) ev.preventDefault(); }); // não tira o foco da caixa de texto
 document.addEventListener('click', ev => { if(WA.sug && !ev.target.closest('.wa-sug, [data-wa-txt], .wa-raio')) fecharSug(); });
 
@@ -438,6 +525,26 @@ const CSS = `<style>
 .wa-rp{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line,#eef1f5)}
 .wa-rp-l{display:flex;gap:8px;flex-wrap:wrap}.wa-rp-l input{flex:1;min-width:140px}.wa-rp-l select{width:auto}
 .wa-rp textarea{resize:vertical}
+.wa-funilbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding:6px 14px;border-bottom:1px solid var(--line,#dce1e9);font-size:12px}
+.wa-funilbar label{display:flex;flex-direction:column;gap:2px;color:var(--muted,#5a6576)}.wa-funilbar select,.wa-funilbar input{width:auto;font-size:13px;padding:3px 6px}.wa-funilbar input{width:110px}
+.wa-funilbar small{color:var(--muted,#5a6576);padding-bottom:5px}
+.wa-funil-filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.wa-funil-filtros input[type=search]{width:240px}
+.wa-funil-filtros .wa-filtros{padding:0}.wa-funil-filtros .wa-ftag{margin:0;width:auto}
+.wa-quadro{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;height:calc(100vh - 220px);min-height:420px;align-items:stretch}
+.wa-col{flex:0 0 272px;display:flex;flex-direction:column;background:var(--surface-2,#f3f5f8);border:1px solid var(--line,#dce1e9);border-top:4px solid var(--cor);border-radius:10px;min-height:0}
+.wa-col.alvo{outline:2px dashed var(--cor);outline-offset:-2px}
+.wa-col header{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}.wa-col header b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.wa-col header .n{background:var(--cor);color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:0 7px;line-height:18px}
+.wa-col header em{font-style:normal;font-size:10px;text-transform:uppercase;font-weight:700;letter-spacing:.3px}.wa-col header em.ganho{color:#15803d}.wa-col header em.perdido{color:#b91c1c}
+.wa-col header small{width:100%;color:var(--muted,#5a6576);font-size:11px}
+.wa-cards{flex:1;overflow:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:7px}.wa-cards .wa-vazio{padding:14px 4px;font-size:12px}
+.wa-card{background:var(--surface,#fff);border:1px solid var(--line,#e3e7ee);border-radius:8px;padding:8px 9px;cursor:grab;display:flex;flex-direction:column;gap:3px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.wa-card:hover{border-color:var(--accent,#2747b8)}.wa-card.arrastando{opacity:.45}
+.wa-card b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wa-card .ult{color:var(--muted,#5a6576);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wa-card .rod{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted,#5a6576)}
+.wa-card .rod .v{color:var(--ok,#1c7f4b);font-weight:600}.wa-card .rod .q.qualificado{color:#15803d}.wa-card .rod .q.desqualificado{color:#b91c1c}
+.wa-card .rod i{font-style:normal;background:#25d366;color:#fff;border-radius:999px;padding:0 6px;font-weight:600;margin-left:auto}
+.wa-etapa{grid-template-columns:44px minmax(0,1fr) auto auto auto auto}.wa-etapa .ord{display:flex;gap:2px}.wa-etapa .ord .btn{padding:4px 8px}
 .wa.wa-so{grid-template-columns:1fr}.wa-cfg{gap:14px}.wa-cfg code{word-break:break-all;user-select:all}
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
