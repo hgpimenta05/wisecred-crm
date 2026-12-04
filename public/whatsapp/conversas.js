@@ -210,7 +210,7 @@ function telaChat(){
       <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}</small></div>
       <div class="wa-acoes">
         ${WA.temFila ? `<button class="btn ic${fixada(c)?' on':''}" data-act="wa-fixar" title="${fixada(c)?'Desafixar':'Fixar no topo da lista'}" aria-label="${fixada(c)?'Desafixar':'Fixar'}">📌</button>
-        <button class="btn ic" data-act="wa-naolida" title="Marcar como não lida" aria-label="Marcar como não lida">●</button>
+        <button class="btn ic" data-act="wa-naolida" title="Marca como não lida e fecha a conversa">● Não lida</button>
         <button class="btn ic" data-act="wa-acao" data-v="retorno" title="Agendar retorno" aria-label="Agendar retorno">⏰</button>` : ''}
         ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button>`
               : `<button class="btn" data-act="wa-ligar-cliente">Ligar a um cliente</button>`}
