@@ -8,7 +8,7 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -229,9 +229,10 @@ function telaChat(){
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : linhaDoTempo(c.id) || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
     <footer class="wa-rodape">${WA.acao ? painelAcao(c) : `${c.optout_em ? '' : aberta ? `
       <div class="wa-janela">Janela de conversa aberta por mais ${restaJanela(c)}</div>
+      ${WA.grav && WA.grav.conversa === c.id ? `<div class="wa-anexo wa-grav"><span class="rec">●</span> Gravando <b data-wa-rec-t>${fmtSeg(WA.grav.seg)}</b><button class="btn" data-act="wa-grav-cancelar">Cancelar</button><button class="btn pri" data-act="wa-grav-enviar">Parar e enviar</button></div>` : ''}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
-      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label>` : ''}
+      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
@@ -364,8 +365,79 @@ async function subirArquivo(f, pasta){
   if(r.error){ aviso('Não foi possível subir o arquivo: ' + r.error.message, true); return null; }
   return { caminho, mime, nome:f.name, tamanho:f.size };
 }
+/* ---------- gravar áudio ----------
+   A Meta aceita áudio em OGG/Opus (vira mensagem de voz), MP4/AAC, MP3...
+   O Chrome grava em WebM/Opus: aqui o áudio é só reembalado em OGG, sem perder qualidade. */
+const podeGravar = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+const fmtSeg = n => Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
+async function gravarInicio(){
+  if(WA.grav) return;
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
+  catch(e){ return aviso('O navegador não liberou o microfone. Clique no cadeado ao lado do endereço e permita o microfone.', true); }
+  const tipo = ['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/mp4'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, tipo ? { mimeType:tipo } : undefined), partes = [];
+  rec.ondataavailable = e => { if(e.data && e.data.size) partes.push(e.data); };
+  WA.grav = { conversa:WA.sel, rec, stream, partes, seg:0, ini:Date.now() };
+  WA.grav.timer = setInterval(() => { const g = WA.grav; if(!g) return; g.seg = Math.floor((Date.now() - g.ini)/1000);
+    const t = document.querySelector('[data-wa-rec-t]'); if(t) t.textContent = fmtSeg(g.seg);
+    if(g.seg >= 600) WA_ACTS['wa-grav-enviar'](); }, 500);
+  rec.start(); redesenha();
+}
+function gravarParar(){
+  const g = WA.grav; if(!g) return Promise.resolve(null); WA.grav = null; clearInterval(g.timer);
+  return new Promise(ok => { g.rec.onstop = () => { g.stream.getTracks().forEach(t => t.stop()); ok({ blob:new Blob(g.partes, { type:g.rec.mimeType || 'audio/webm' }), seg:g.seg, conversa:g.conversa }); };
+    if(g.rec.state !== 'inactive') g.rec.stop(); else g.rec.onstop(); });
+}
+async function arquivoDeAudio(blob, seg){
+  const t = (blob.type||'').toLowerCase(), nome = 'Áudio ' + fmtSeg(seg).replace(':','m') + 's';
+  if(t.includes('webm')) return new File([webmParaOgg(new Uint8Array(await blob.arrayBuffer()))], nome + '.ogg', { type:'audio/ogg' });
+  if(t.includes('ogg')) return new File([blob], nome + '.ogg', { type:'audio/ogg' });
+  return new File([blob], nome + '.m4a', { type:'audio/mp4' });
+}
+// WebM (Matroska) com Opus -> OGG com Opus
+function webmParaOgg(b){
+  let i = 0, head = null; const pacotes = [];
+  const vint = (keep) => { const f = b[i]; let n = 1, m = 0x80; while(n <= 8 && !(f & m)){ n++; m >>= 1; } let v = keep ? f : f & (m - 1);
+    for(let k = 1; k < n; k++) v = v * 256 + b[i + k]; const desconhecido = !keep && v === Math.pow(2, 7*n) - 1; i += n; return desconhecido ? -1 : v; };
+  const MESTRES = new Set([0x18538067, 0x1654AE6B, 0xAE, 0x1F43B675, 0xA0]);
+  while(i < b.length - 2){
+    const id = vint(true), tam = vint(false), ini = i;
+    if(MESTRES.has(id)) continue;
+    if(tam < 0) break;
+    if(id === 0x63A2) head = b.slice(ini, ini + tam);
+    else if(id === 0xA3 || id === 0xA1){ i = ini; vint(false); const p = i + 3; if(!(b[i+2] & 0x06)) pacotes.push(b.slice(p, ini + tam)); }
+    i = ini + tam;
+  }
+  if(!head || !pacotes.length) throw new Error('Não foi possível converter o áudio.');
+  return oggOpus(head, pacotes);
+}
+const CRC_OGG = (() => { const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let r = n << 24; for(let k = 0; k < 8; k++) r = (r & 0x80000000) ? ((r << 1) ^ 0x04C11DB7) : (r << 1); t[n] = r >>> 0; } return t; })();
+function amostrasOpus(p){ const toc = p[0], cfg = toc >> 3; const ms = cfg < 12 ? [10,20,40,60][cfg & 3] : cfg < 16 ? [10,20][cfg & 1] : [2.5,5,10,20][cfg & 3];
+  const c = toc & 3, n = c === 0 ? 1 : c === 3 ? (p[1] & 0x3F) : 2; return n * ms * 48; }
+function oggOpus(head, pacotes){
+  const serial = (Math.random() * 0xFFFFFFFF) >>> 0, paginas = []; let seq = 0;
+  const pagina = (lista, granulo, flag) => {
+    const lac = []; lista.forEach(p => { let l = p.length; while(l >= 255){ lac.push(255); l -= 255; } lac.push(l); });
+    const corpo = lista.reduce((t,p) => t + p.length, 0), pg = new Uint8Array(27 + lac.length + corpo), dv = new DataView(pg.buffer);
+    pg.set([0x4F,0x67,0x67,0x53,0,flag]); dv.setUint32(6, granulo % 4294967296, true); dv.setUint32(10, Math.floor(granulo / 4294967296), true);
+    dv.setUint32(14, serial, true); dv.setUint32(18, seq++, true); pg[26] = lac.length; pg.set(lac, 27);
+    let o = 27 + lac.length; lista.forEach(p => { pg.set(p, o); o += p.length; });
+    let crc = 0; for(let k = 0; k < pg.length; k++) crc = ((crc << 8) ^ CRC_OGG[((crc >>> 24) ^ pg[k]) & 255]) >>> 0; dv.setUint32(22, crc, true);
+    paginas.push(pg);
+  };
+  pagina([head], 0, 2);
+  const vend = new TextEncoder().encode('Wisecred CRM'), tags = new Uint8Array(8 + 4 + vend.length + 4);
+  tags.set(new TextEncoder().encode('OpusTags')); new DataView(tags.buffer).setUint32(8, vend.length, true); tags.set(vend, 12); pagina([tags], 0, 0);
+  let gran = 0, lote = [], segs = 0;
+  pacotes.forEach((p, k) => { const s = Math.ceil((p.length + 1) / 255);
+    if(lote.length && segs + s > 255){ pagina(lote, gran, 0); lote = []; segs = 0; }
+    lote.push(p); segs += s; gran += amostrasOpus(p);
+    if(k === pacotes.length - 1) pagina(lote, gran, 4); });
+  return new Blob(paginas, { type:'audio/ogg' });
+}
+
 async function carregarImgs(){
-  const imgs = [...document.querySelectorAll('img[data-wa-img]')].filter(i => !i.getAttribute('src'));
+  const imgs = [...document.querySelectorAll('[data-wa-img]')].filter(i => !i.getAttribute('src'));
   const faltam = [...new Set(imgs.map(i => i.dataset.waImg))].filter(p => !WA.urls[p]);
   if(faltam.length){ const r = await sb.storage.from('whatsapp').createSignedUrls(faltam, 3600); (r.data||[]).forEach(x => { if(x.signedUrl) WA.urls[x.path] = x.signedUrl; }); }
   imgs.forEach(i => { if(WA.urls[i.dataset.waImg]) i.src = WA.urls[i.dataset.waImg]; });
@@ -383,6 +455,7 @@ const textoMsg = m => {
 };
 const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
   ${m.midia && m.midia.caminho && /^image\//.test(m.midia.mime||'') ? `<button class="wa-foto" data-act="wa-midia" data-id="${m.id}" aria-label="Abrir imagem"><img data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}" alt=""></button>` : ''}
+  ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio>` : ''}
   ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
   <p>${esc(textoMsg(m)).replace(/\n/g,'<br>')}</p>
@@ -610,6 +683,13 @@ window.WA_ACTS = {
     if(t && !leg){ const ok = await enviar({ conversa_id:c, texto:t }); if(!ok) return; WA.rascunho[c] = ''; }
     const ok = await enviar({ conversa_id:c, midia:{ caminho:a.caminho, mime:a.mime, nome:a.nome }, texto:leg || null });
     if(ok){ delete WA.anexo[c]; if(leg) WA.rascunho[c] = ''; redesenha(); } },
+  'wa-gravar': () => gravarInicio(),
+  'wa-grav-cancelar': async () => { await gravarParar(); redesenha(); },
+  'wa-grav-enviar': async () => { const r = await gravarParar(); if(!r) return; redesenha();
+    if(r.seg < 1) return aviso('Áudio muito curto.', true);
+    let f; try { f = await arquivoDeAudio(r.blob, r.seg); } catch(e){ return aviso(e.message, true); }
+    WA.subindo = true; redesenha(); const a = await subirArquivo(f, 'saida'); WA.subindo = false; redesenha(); if(!a) return;
+    await enviar({ conversa_id:r.conversa, midia:{ caminho:a.caminho, mime:a.mime, nome:a.nome } }); },
   'wa-anexo-rm': () => { delete WA.anexo[WA.sel]; redesenha(); },
   'wa-arq-ver': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
     const r = await sb.storage.from('whatsapp').createSignedUrl(a.caminho, 300); if(r.error) return aviso(r.error.message, true); window.open(r.data.signedUrl, '_blank', 'noopener'); },
@@ -821,9 +901,11 @@ const CSS = `<style>
 .wa-num b{font-size:22px}.wa-num small{color:var(--muted,#5a6576);font-size:12px}
 .wa-tab{width:100%;border-collapse:collapse;font-size:13px}.wa-tab th,.wa-tab td{padding:6px 8px;border-bottom:1px solid var(--line,#eef1f5);text-align:left}.wa-tab th{font-size:12px;color:var(--muted,#5a6576);font-weight:600}.wa-tab td.esp{color:#1a9e55;font-weight:700}
 .wa-rts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.wa-rts li.venc small{color:var(--bad,#b8322b)}.wa-rts small{color:var(--muted,#5a6576)}
+.wa-grav .rec{color:#e53935;animation:wa-pisca 1s infinite}@keyframes wa-pisca{50%{opacity:.2}}.wa-grav .btn{padding:3px 10px}.wa-grav .btn:first-of-type{margin-left:auto}
 .wa-anexo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px}.wa-anexo small{color:var(--muted,#5a6576)}.wa-anexo .lnk{margin-left:auto}
 label.wa-raio{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .wa-foto{display:block;border:0;padding:0;background:none;cursor:zoom-in;margin-bottom:4px}.wa-foto img{max-width:240px;max-height:240px;border-radius:8px;display:block;min-width:60px;min-height:40px;background:var(--surface-2,#eef1f5)}
+.wa-b audio{display:block;width:260px;max-width:100%;height:36px;margin-bottom:4px}
 .wa-doc-ok{display:block;color:#1a9e55;font-size:11px}
 .wa-arq{grid-template-columns:28px minmax(0,1fr) auto auto auto}.wa-bib{align-self:flex-start;cursor:pointer;margin-bottom:6px}
 .wa-rp .wa-rp-arq{display:flex;flex-direction:row;gap:8px;align-items:center;align-self:stretch;justify-content:flex-start;font-size:12px;color:var(--muted,#5a6576);margin:0}.wa-rp-arq select{width:auto;max-width:360px}
