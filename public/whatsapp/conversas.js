@@ -8,7 +8,8 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false } };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
+  disp:{ lista:null, resumo:{}, itens:{}, novo:null, modelos:null, criar:null, carregando:false, erro:'' } };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -80,6 +81,7 @@ function assinar(){
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_retornos'}, () => { clearTimeout(WA._tr); WA._tr = setTimeout(recarregarRetornos, 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_arquivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_programadas'}, () => { clearTimeout(WA._tp); WA._tp = setTimeout(recarregarProgramadas, 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_disparos'}, () => { if(WA.modo !== 'disp' || WA.disp.novo || WA.disp.criar) return; clearTimeout(WA._td); WA._td = setTimeout(carregarDisp, 800); })
     .subscribe();
   if(!WA._relogio) WA._relogio = setInterval(avisarRetornos, 60e3);
   setTimeout(avisarRetornos, 3000);
@@ -149,8 +151,8 @@ window.vConversas = function(){
   requestAnimationFrame(carregarImgs);
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
-  ${WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
+    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  ${WA.modo === 'disp' && !WA.cad && !WA.config ? telaDisp() : WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
@@ -686,6 +688,211 @@ async function salvarConta(box){
   aviso(tk ? 'Número e token salvos.' : 'Número salvo.'); redesenha();
 }
 
+/* ---------- disparos (modelo para uma lista) e modelos da Meta ---------- */
+const podeDisp = () => podeEquipe() || souMaster();
+const capital = n => n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : '';
+const primeiro = n => /^[\d()\s+-]*$/.test(n || '') ? '' : capital(String(n).trim().split(/\s+/)[0] || '');
+// Melhor telefone do cliente para WhatsApp: marcado WhatsApp, depois celular, depois o primeiro
+function foneCliente(c){
+  const cs = (Array.isArray(c.contatos) && c.contatos.length ? c.contatos : (c.telefones||[]).map(n => ({ numero:n }))).filter(t => t && t.numero);
+  const d = t => String(t.numero).replace(/\D/g,'');
+  const t = cs.find(t => /whats/i.test(t.tipo||'')) || cs.find(t => { const x = d(t); return x.length === 11 && x[2] === '9'; }) || cs[0];
+  return t ? d(t) : '';
+}
+const ST_DISP = { enviando:['Enviando','#1a9e55'], pausado:['Pausado','#b7791f'], concluido:['Concluído','#2747b8'], cancelado:['Cancelado','#6b7280'] };
+const ST_MOD = { APPROVED:['Aprovado','#1a9e55'], PENDING:['Em análise','#b7791f'], REJECTED:['Recusado','#b8322b'], PAUSED:['Pausado','#b7791f'], DISABLED:['Desativado','#6b7280'] };
+const chipSt = ([t, cor]) => `<span class="wa-chip" style="--c:${cor}">${t}</span>`;
+
+async function carregarDisp(){
+  const D = WA.disp; D.carregando = true; redesenha();
+  const [ds, tp] = await Promise.all([
+    sb.from('wa_disparos').select('*').order('criado_em', {ascending:false}).limit(60),
+    sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo,atualizado_em').order('nome'),
+  ]);
+  D.carregando = false;
+  if(ds.error){ D.erro = /relation|does not exist|schema cache/i.test(ds.error.message) ? 'Os disparos ainda não foram ligados no banco.' : ds.error.message; return redesenha(); }
+  D.erro = ''; D.lista = ds.data || []; if(!tp.error) D.modelos = tp.data || [];
+  if(D.lista.length){ const r = await sb.rpc('wa_disparos_resumo', { p_ids: D.lista.map(x => x.id) }); if(!r.error) D.resumo = r.data || {}; }
+  redesenha();
+}
+function novoDisp(){
+  const tps = WA.templates; const t = tps[0];
+  WA.disp.novo = { nome:'', conta_id:(WA.contas[0]||{}).id, tpl:t ? t.id : '', vars: t ? varsPadrao(t) : [], semNome:'cliente', fonte:'clientes', conv:'', q:'', sel:{}, colar:'', tag:'', etapa:'', por_minuto:'20', hora_ini:'8', hora_fim:'20', inicio:'' };
+}
+const nVars = t => new Set(((t && t.corpo) || '').match(/\{\{\d+\}\}/g) || []).size;
+const varsPadrao = t => Array.from({ length:nVars(t) }, (_, i) => i === 0 ? '{nome}' : '');
+const tplDisp = () => { const n = WA.disp.novo; return WA.templates.find(t => t.id === n.tpl && (!t.conta_id || t.conta_id === n.conta_id)); };
+// Lista de contatos conforme a origem escolhida: [{telefone, nome, cliente_id}]
+function contatosDisp(){
+  const n = WA.disp.novo, cls = st().clientes || {};
+  if(n.fonte === 'colar') return n.colar.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => { const [f, ...r] = l.split(/[;,\t]/); return { telefone:f.replace(/\D/g,''), nome:r.join(' ').trim() }; }).filter(x => x.telefone);
+  if(n.fonte === 'conversas') return WA.conversas.filter(c => (!n.tag || (c.etiquetas||[]).includes(n.tag)) && (!n.etapa || (etapaDe(c)||{}).id === n.etapa))
+    .map(c => ({ telefone:c.wa_id, nome:nomeConv(c), cliente_id:c.cliente_id || null }));
+  return Object.keys(n.sel).filter(id => n.sel[id] && cls[id]).map(id => ({ telefone:foneCliente(cls[id]), nome:cls[id].nome || '', cliente_id:id })).filter(x => x.telefone);
+}
+function clientesFiltrados(){
+  const n = WA.disp.novo, q = n.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
+  return Object.values(st().clientes || {}).filter(c => (!n.conv || c.convenio === n.conv || (c.beneficios||[]).some(b => b.convenio === n.conv))
+    && (!q || (c.nome||'').toLowerCase().includes(q) || (qd.length >= 4 && (String(c.cpf||'').replace(/\D/g,'').includes(qd) || foneCliente(c).includes(qd)))))
+    .sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
+}
+const varsDe = (n, x) => n.vars.map(v => v.replace(/\{nome\}/gi, primeiro(x.nome) || n.semNome.trim()).replace(/\{nome_completo\}/gi, (x.nome||'').trim() || n.semNome.trim()).trim());
+
+function telaDisp(){
+  const D = WA.disp;
+  if(D.novo) return `<div class="wa-rel">${formDisp()}</div>`;
+  const conta = id => { const c = WA.contas.find(x => x.id === id); return c ? (c.numero_exibicao || c.nome) : ''; };
+  const cartao = d => { const r = D.resumo[d.id] || {}, feitos = d.enviados + d.falhas + d.pulados, fila = Math.max(0, d.total - feitos), pct = d.total ? Math.round(feitos/d.total*100) : 0;
+    const num = (v, t, dica) => `<div${dica ? ` title="${esc(dica)}"` : ''}><b>${v ?? 0}</b><small>${t}</small></div>`;
+    const ab = D.aberto === d.id;
+    return `<div class="wa-disp" data-id="${d.id}">
+      <div class="wa-disp-top"><div><b>${esc(d.nome)}</b> ${chipSt(ST_DISP[d.status] || [d.status,'#6b7280'])}
+        <small>Modelo ${esc(d.template.nome)} · ${esc(nomeLogin(d.criado_por))} · ${new Date(d.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${WA.contas.length > 1 ? ' · ' + esc(conta(d.conta_id)) : ''} · ${d.por_minuto}/min, das ${d.hora_ini}h às ${d.hora_fim}h${new Date(d.inicio) > new Date() ? ' · começa ' + new Date(d.inicio).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''}</small></div>
+        <div class="wa-acoes">${d.status === 'enviando' ? `<button class="btn" data-act="wa-disp-acao" data-v="pausar">Pausar</button>` : ''}${d.status === 'pausado' ? `<button class="btn pri" data-act="wa-disp-acao" data-v="retomar">Retomar</button>` : ''}${['enviando','pausado'].includes(d.status) ? `<button class="btn" data-act="wa-disp-acao" data-v="cancelar">Cancelar</button>` : ''}
+          <button class="btn" data-act="wa-disp-itens">${ab ? 'Fechar contatos' : 'Ver contatos'}</button></div></div>
+      ${d.motivo_pausa ? `<div class="wa-faixa">${esc(d.motivo_pausa)}</div>` : ''}
+      <div class="wa-prog"><i style="width:${pct}%"></i></div>
+      <div class="wa-disp-nums">${num(d.total,'na lista')}${num(fila,'na fila')}${num(d.enviados,'enviadas')}${num(r.entregues,'entregues')}${num(r.lidas,'lidas')}${num(r.responderam,'responderam','O cliente mandou mensagem depois do disparo.')}${num(d.falhas,'falharam')}${num(d.pulados,'pulados','Opt-out, telefone inválido, variável em branco ou cancelados.')}</div>
+      ${ab ? itensDisp(d.id) : ''}</div>`; };
+  const ms = D.modelos || [];
+  return `<div class="wa-rel">
+    <div class="wa-disp-cab"><div><h3>Disparos</h3><p class="wa-nota">Manda um modelo aprovado pela Meta para uma lista de clientes, aos poucos. Quem respondeu "SAIR" (opt-out) e números repetidos ficam de fora. Envie só para quem autorizou o contato (LGPD).</p></div>
+      <div class="wa-acoes"><button class="btn" data-act="wa-disp-recarregar">Atualizar</button>${WA.templates.length ? `<button class="btn pri" data-act="wa-disp-novo">Novo disparo</button>` : ''}</div></div>
+    ${D.carregando && !D.lista ? '<p class="wa-vazio">Carregando…</p>' : D.erro ? `<p class="wa-vazio">${esc(D.erro)}</p>` : (D.lista||[]).length ? (D.lista||[]).map(cartao).join('') : `<p class="wa-vazio">Nenhum disparo ainda.${WA.templates.length ? '' : ' Primeiro é preciso ter um modelo aprovado (veja abaixo).'}</p>`}
+    <div class="wa-disp-cab"><div><h3>Modelos da Meta (${ms.length})</h3><p class="wa-nota">Só modelos aprovados podem ser enviados fora da janela de 24h. A Meta costuma analisar em minutos, mas pode levar até 24h.</p></div>
+      ${souMaster() ? `<div class="wa-acoes"><button class="btn" data-act="wa-mod-sync">Atualizar status</button>${D.criar ? '' : `<button class="btn pri" data-act="wa-mod-novo">Criar modelo</button>`}</div>` : ''}</div>
+    ${D.criar ? formModeloNovo() : ''}
+    ${ms.length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th>Nome</th><th>Tipo</th><th>Situação</th><th>Texto</th>${souMaster() ? '<th></th>' : ''}</tr></thead><tbody>
+      ${ms.map(m => `<tr><td><b>${esc(m.nome)}</b>${WA.contas.length > 1 ? `<br><small>${esc(conta(m.conta_id))}</small>` : ''}</td><td>${m.categoria === 'MARKETING' ? 'Marketing' : m.categoria === 'UTILITY' ? 'Utilidade' : esc(m.categoria||'')}</td><td>${chipSt(ST_MOD[m.status] || [m.status || '?','#6b7280'])}</td><td class="wa-mod-txt">${esc(m.corpo||'')}</td>${souMaster() ? `<td><button class="lnk" data-act="wa-mod-apagar" data-id="${m.id}">Apagar</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="wa-nota">Nenhum modelo cadastrado.</p>'}
+  </div>`;
+}
+function itensDisp(id){
+  const l = WA.disp.itens[id];
+  if(!l) return '<p class="wa-nota">Carregando contatos…</p>';
+  const nome = { fila:'Na fila', enviando:'Enviando', enviado:'Enviada', falhou:'Falhou', pulado:'Pulado' };
+  const ord = { falhou:0, pulado:1, enviando:2, fila:3, enviado:4 };
+  return `<div class="wa-tabwrap wa-disp-itens"><table class="wa-tab"><thead><tr><th>Contato</th><th>Telefone</th><th>Situação</th></tr></thead><tbody>
+    ${l.slice().sort((a,b) => ord[a.status] - ord[b.status]).slice(0, 500).map(x => `<tr><td>${esc(x.nome || '')}</td><td>${esc(fone(x.telefone))}</td><td>${nome[x.status] || x.status}${x.erro ? ` <small>· ${esc(x.erro)}</small>` : ''}</td></tr>`).join('')}</tbody></table>${l.length > 500 ? `<p class="wa-nota">Mostrando 500 de ${l.length}.</p>` : ''}</div>`;
+}
+function formDisp(){
+  const n = WA.disp.novo, t = tplDisp(), tps = WA.templates.filter(x => !x.conta_id || x.conta_id === n.conta_id);
+  const lista = contatosDisp(), ex = lista[0] || { nome:'Maria Souza' };
+  const prev = t ? preencheModelo(t.corpo, varsDe(n, ex)) : '';
+  const semNome = n.vars.some(v => /\{nome/i.test(v)) ? lista.filter(x => !primeiro(x.nome)).length : 0;
+  const minutos = Math.ceil(lista.length / Math.max(1, +n.por_minuto || 20));
+  const op = (v, t, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(t)}</option>`;
+  let origem = '';
+  if(n.fonte === 'clientes'){
+    const cs = clientesFiltrados(), conv = [...new Set(Object.values(st().clientes||{}).flatMap(c => [c.convenio, ...(c.beneficios||[]).map(b => b.convenio)]).filter(Boolean))].sort();
+    const marcados = Object.values(n.sel).filter(Boolean).length;
+    origem = `<div class="wa-disp-filtro"><select data-wa-d="conv" aria-label="Convênio">${op('', 'Todos os convênios', n.conv)}${conv.map(c => op(c, c, n.conv)).join('')}</select>
+        <input type="search" data-wa-d="q" value="${esc(n.q)}" placeholder="Buscar nome, CPF ou telefone">
+        <button class="btn" data-act="wa-disp-todos" data-v="1">Marcar os ${cs.length}</button><button class="btn" data-act="wa-disp-todos" data-v="0">Desmarcar</button><small>${marcados} ${marcados === 1 ? 'marcado' : 'marcados'}</small></div>
+      <div class="wa-disp-cli">${cs.slice(0, 300).map(c => { const f = foneCliente(c); return `<label class="wa-chk${f ? '' : ' sem'}"><input type="checkbox" data-wa-dsel="${esc(c.id)}"${n.sel[c.id] ? ' checked' : ''}${f ? '' : ' disabled'}> <span>${esc(c.nome||'(sem nome)')}</span><small>${f ? esc(fone(f)) : 'sem telefone'}${c.convenio ? ' · ' + esc(c.convenio) : ''}</small></label>`; }).join('') || '<p class="wa-nota">Nenhum cliente com esse filtro.</p>'}
+      ${cs.length > 300 ? `<p class="wa-nota">Mostrando 300 de ${cs.length}. "Marcar os ${cs.length}" marca todos, inclusive os que não aparecem.</p>` : ''}</div>`;
+  } else if(n.fonte === 'conversas'){
+    origem = `<div class="wa-disp-filtro"><select data-wa-d="tag" aria-label="Etiqueta">${op('', 'Qualquer etiqueta', n.tag)}${WA.etiquetas.map(e => op(e.nome, e.nome, n.tag)).join('')}</select>
+      ${WA.etapas.length ? `<select data-wa-d="etapa" aria-label="Etapa do funil">${op('', 'Qualquer etapa', n.etapa)}${WA.etapas.map(e => op(e.id, e.nome, n.etapa)).join('')}</select>` : ''}
+      <small>Usa as ${WA.conversas.length} conversas mais recentes.</small></div>`;
+  } else {
+    origem = `<label>Um contato por linha: telefone com DDD e, se quiser, ponto e vírgula e o nome<textarea data-wa-d="colar" rows="6" placeholder="31999998888; Maria Souza&#10;(21) 98888-7777; João">${esc(n.colar)}</textarea></label>`;
+  }
+  return `<div class="wa-disp-cab"><div><h3>Novo disparo</h3><p class="wa-nota">O disparo sai aos poucos, no horário escolhido. Dá para pausar ou cancelar a qualquer momento.</p></div><div class="wa-acoes"><button class="btn" data-act="wa-disp-fechar">Voltar</button></div></div>
+    <div class="wa-grade">
+      <label>Nome do disparo<input data-wa-d="nome" value="${esc(n.nome)}" maxlength="80" placeholder="Ex.: SIAPE dezembro - margem nova"></label>
+      ${WA.contas.length > 1 ? `<label>Enviar pelo número<select data-wa-d="conta_id" data-wa-redraw>${WA.contas.map(c => op(c.id, c.nome + ' · ' + (c.numero_exibicao||''), n.conta_id)).join('')}</select></label>` : ''}
+      <label>Modelo aprovado<select data-wa-d="tpl" data-wa-redraw>${tps.map(x => op(x.id, x.nome + (x.categoria ? ' (' + (x.categoria === 'MARKETING' ? 'marketing' : x.categoria === 'UTILITY' ? 'utilidade' : x.categoria) + ')' : ''), n.tpl)).join('')}</select></label>
+    </div>
+    ${t ? `<p class="prev wa-disp-prev">${esc(t.corpo||'')}</p>
+    ${n.vars.length ? `<div class="wa-grade">${n.vars.map((v, i) => `<label>Variável {{${i+1}}}<input data-wa-dvar="${i}" value="${esc(v)}" placeholder="texto ou {nome}"></label>`).join('')}
+      ${n.vars.some(v => /\{nome/i.test(v)) ? `<label>Quando o contato não tiver nome, usar<input data-wa-d="semNome" value="${esc(n.semNome)}" placeholder="ex.: cliente"></label>` : ''}</div>
+      <p class="wa-nota"><b>{nome}</b> vira o primeiro nome de cada contato; <b>{nome_completo}</b>, o nome inteiro. O resto vai igual para todos.</p>` : ''}` : '<p class="wa-faixa">Escolha um modelo.</p>'}
+    <h4>Para quem</h4>
+    <div class="wa-filtros wa-rel-per">${[['clientes','Clientes do CRM'],['conversas','Conversas (etiqueta/funil)'],['colar','Colar números']].map(([k,tx]) => `<button class="${n.fonte===k?'on':''}" data-act="wa-disp-fonte" data-v="${k}">${tx}</button>`).join('')}</div>
+    ${origem}
+    <h4>Ritmo</h4>
+    <div class="wa-grade">
+      <label>Mensagens por minuto<select data-wa-d="por_minuto">${[5,10,20,30,60].map(v => op(v, v, n.por_minuto)).join('')}</select></label>
+      <label>Só enviar entre<span class="wa-horas"><select data-wa-d="hora_ini">${Array.from({length:24},(_,h) => op(h, h + 'h', n.hora_ini)).join('')}</select> e <select data-wa-d="hora_fim">${Array.from({length:24},(_,h) => op(h+1, (h+1) + 'h', n.hora_fim)).join('')}</select></span></label>
+      <label>Começar em (opcional)<input type="datetime-local" data-wa-d="inicio" value="${esc(n.inicio)}"></label>
+    </div>
+    <div class="wa-disp-res">
+      <div><b>${lista.length}</b> ${lista.length === 1 ? 'contato' : 'contatos'}${lista.length ? ` · cerca de ${minutos < 60 ? minutos + ' min' : (minutos/60).toFixed(1).replace('.', ',') + ' h'} de envio` : ''}${semNome ? ` · ${semNome} sem nome (vai "${esc(n.semNome || '…')}")` : ''}</div>
+      ${t && lista.length ? `<small>Exemplo para ${esc(ex.nome || fone(ex.telefone))}:</small><p class="prev">${esc(prev)}</p>` : ''}
+      <p class="wa-nota">A Meta limita quantos clientes novos o número pode chamar por dia (começa em 250 ou 1.000). Mensagens de marketing são cobradas por conversa. Muitos bloqueios ou denúncias baixam a qualidade do número.</p>
+      <button class="btn pri" data-act="wa-disp-criar"${!t || !lista.length || WA.disp.salvando ? ' disabled' : ''}>${WA.disp.salvando ? 'Criando…' : 'Iniciar disparo'}</button></div>`;
+}
+function formModeloNovo(){
+  const m = WA.disp.criar, nv = new Set((m.corpo.match(/\{\{\d+\}\}/g) || [])).size;
+  return `<div class="wa-conta wa-mod-novo"><h3>Criar modelo</h3>
+    <p class="wa-nota">Vai para a Meta aprovar. Use {{1}}, {{2}}... onde o texto muda (ex.: o nome do cliente). Não comece nem termine o texto com variável. Para marketing, deixe no rodapé como o cliente para de receber.</p>
+    <div class="wa-grade">
+      ${WA.contas.length > 1 ? `<label>Número<select data-wa-m="conta_id">${WA.contas.map(c => `<option value="${c.id}"${c.id===m.conta_id?' selected':''}>${esc(c.nome + ' · ' + (c.numero_exibicao||''))}</option>`).join('')}</select></label>` : ''}
+      <label>Nome (só minúsculas, números e _)<input data-wa-m="nome" value="${esc(m.nome)}" maxlength="80" placeholder="oferta_siape_dezembro"></label>
+      <label>Tipo<select data-wa-m="categoria"><option value="MARKETING"${m.categoria==='MARKETING'?' selected':''}>Marketing (ofertas, novidades)</option><option value="UTILITY"${m.categoria==='UTILITY'?' selected':''}>Utilidade (andamento de proposta, aviso de pagamento)</option></select></label>
+    </div>
+    <label>Texto<textarea data-wa-m="corpo" rows="5" maxlength="1024" placeholder="Olá {{1}}, tudo bem? Aqui é da Wisecred...">${esc(m.corpo)}</textarea></label>
+    ${nv ? `<div class="wa-grade">${Array.from({length:nv}, (_, i) => `<label>Exemplo para {{${i+1}}}<input data-wa-mex="${i}" value="${esc(m.exemplos[i]||'')}" placeholder="${i===0?'Maria':''}"></label>`).join('')}</div>` : ''}
+    <label>Rodapé (opcional, até 60 letras)<input data-wa-m="rodape" value="${esc(m.rodape)}" maxlength="60"></label>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-mod-criar"${m.enviando ? ' disabled' : ''}>${m.enviando ? 'Enviando…' : 'Mandar para aprovação'}</button><button class="btn" data-act="wa-mod-cancelar">Cancelar</button></div></div>`;
+}
+async function chamarModelos(corpo){
+  const { data, error } = await sb.functions.invoke('whatsapp-modelos', { body: corpo });
+  let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
+  if(msg){ aviso(msg, true); return null; } return data;
+}
+async function recarregarModelos(){
+  const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
+  if(!tp.error) WA.templates = tp.data; await carregarDisp();
+}
+const ACTS_DISP = {
+  'wa-disp-novo': () => { novoDisp(); redesenha(); },
+  'wa-disp-fechar': () => { WA.disp.novo = null; redesenha(); },
+  'wa-disp-recarregar': () => carregarDisp(),
+  'wa-disp-fonte': el => { WA.disp.novo.fonte = el.dataset.v; redesenha(); },
+  'wa-disp-todos': el => { const n = WA.disp.novo; clientesFiltrados().forEach(c => { if(el.dataset.v === '1'){ if(foneCliente(c)) n.sel[c.id] = true; } else delete n.sel[c.id]; }); redesenha(); },
+  'wa-disp-criar': async () => { const D = WA.disp, n = D.novo, t = tplDisp(); if(!t || D.salvando) return;
+    const lista = contatosDisp(); if(!lista.length) return aviso('Escolha para quem enviar.', true);
+    if(!n.nome.trim()) return aviso('Dê um nome ao disparo (para achar depois).', true);
+    if(n.vars.some(v => !v.trim())) return aviso('Preencha todas as variáveis do modelo.', true);
+    if(+n.hora_ini >= +n.hora_fim) return aviso('O horário de início precisa ser antes do fim.', true);
+    if(!confirm(`Enviar o modelo "${t.nome}" para ${lista.length} ${lista.length === 1 ? 'contato' : 'contatos'}?`)) return;
+    D.salvando = true; redesenha();
+    const r = await sb.rpc('wa_criar_disparo', { p_conta:n.conta_id, p_nome:n.nome.trim(), p_template:t.id,
+      p_itens: lista.map(x => ({ telefone:x.telefone, nome:x.nome || null, cliente_id:x.cliente_id || null, variaveis:varsDe(n, x) })),
+      p_por_minuto:+n.por_minuto, p_hora_ini:+n.hora_ini, p_hora_fim:+n.hora_fim, p_inicio: n.inicio ? new Date(n.inicio).toISOString() : null });
+    D.salvando = false;
+    if(r.error){ redesenha(); return aviso(r.error.message, true); }
+    const x = r.data, fora = [x.optout && `${x.optout} com opt-out`, x.repetidos && `${x.repetidos} repetidos`, x.invalidos && `${x.invalidos} com telefone inválido`].filter(Boolean);
+    aviso(`Disparo criado: ${x.na_fila} na fila.${fora.length ? ' Ficaram de fora: ' + fora.join(', ') + '.' : ''} O envio começa no próximo minuto.`);
+    D.novo = null; carregarDisp(); },
+  'wa-disp-acao': async el => { const id = el.closest('.wa-disp').dataset.id, a = el.dataset.v;
+    if(a === 'cancelar' && !confirm('Cancelar o disparo? Quem ainda está na fila não recebe.')) return;
+    const r = await sb.rpc('wa_disparo_acao', { p_disparo:id, p_acao:a }); if(r.error) return aviso(r.error.message, true);
+    aviso(a === 'pausar' ? 'Disparo pausado.' : a === 'retomar' ? 'Disparo retomado.' : 'Disparo cancelado.'); carregarDisp(); },
+  'wa-disp-itens': async el => { const D = WA.disp, id = el.closest('.wa-disp').dataset.id;
+    if(D.aberto === id){ D.aberto = null; return redesenha(); }
+    D.aberto = id; delete D.itens[id]; redesenha();
+    const r = await sb.from('wa_disparo_itens').select('id,telefone,nome,status,erro,enviado_em').eq('disparo_id', id).limit(5000);
+    if(r.error) return aviso(r.error.message, true); D.itens[id] = r.data; redesenha(); },
+  'wa-mod-novo': () => { WA.disp.criar = { conta_id:(WA.contas[0]||{}).id, nome:'', categoria:'MARKETING', corpo:'', exemplos:[], rodape:'Para não receber mais, responda SAIR.' }; redesenha(); },
+  'wa-mod-cancelar': () => { WA.disp.criar = null; redesenha(); },
+  'wa-mod-criar': async () => { const m = WA.disp.criar; if(m.enviando) return;
+    m.nome = m.nome.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+    if(!m.nome) return aviso('Dê um nome ao modelo.', true); if(!m.corpo.trim()) return aviso('Escreva o texto do modelo.', true);
+    m.enviando = true; redesenha();
+    const r = await chamarModelos({ acao:'criar', conta_id:m.conta_id, nome:m.nome, categoria:m.categoria, idioma:'pt_BR', corpo:m.corpo.trim(), exemplos:m.exemplos, rodape:m.rodape.trim() });
+    m.enviando = false; if(!r) return redesenha();
+    aviso(r.status === 'APPROVED' ? 'Modelo aprovado pela Meta.' : 'Modelo enviado. A Meta está analisando; use "Atualizar status" daqui a pouco.');
+    WA.disp.criar = null; recarregarModelos(); },
+  'wa-mod-sync': async el => { el.disabled = true; let ok = true;
+    for(const c of WA.contas) if(!(await chamarModelos({ conta_id:c.id }))) ok = false;
+    el.disabled = false; if(ok) aviso('Status dos modelos atualizado.'); recarregarModelos(); },
+  'wa-mod-apagar': async el => { const m = (WA.disp.modelos||[]).find(x => x.id === el.dataset.id); if(!m) return;
+    if(!confirm(`Apagar o modelo "${m.nome}" na Meta? Não dá para desfazer, e o mesmo nome só pode ser usado de novo depois de 30 dias.`)) return;
+    if(await chamarModelos({ acao:'apagar', conta_id:m.conta_id, nome:m.nome })){ aviso('Modelo apagado.'); recarregarModelos(); } },
+};
+
 /* ---------- cliques ---------- */
 window.WA_ACTS = {
   'wa-config': () => { WA.config = !WA.config; WA.cad = false; WA.nova = null; redesenha(); },
@@ -698,7 +905,7 @@ window.WA_ACTS = {
     WA.conversas.forEach(c => { c.etiquetas = (c.etiquetas||[]).filter(x => x !== e.nome); }); if(WA.fTag === e.nome) WA.fTag = '';
     await carregarListas(); aviso('Etiqueta apagada.'); redesenha(); },
   'wa-rp-salvar': el => salvarRp(el.closest('.wa-rp')),
-  'wa-ver': el => { WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); redesenha(); },
+  'wa-ver': el => { WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); if(WA.modo === 'disp') carregarDisp(); redesenha(); },
   'wa-rel-per': el => { WA.rel.per = el.dataset.v; if(el.dataset.v !== 'outro') carregarRel(); redesenha(); },
   'wa-rel-ir': () => { const de = document.querySelector('[data-wa-rel=de]'), ate = document.querySelector('[data-wa-rel=ate]'); WA.rel.de = de && de.value; WA.rel.ate = ate && ate.value;
     if(!WA.rel.de || !WA.rel.ate) return aviso('Escolha as duas datas.', true); carregarRel(); },
@@ -831,7 +1038,24 @@ window.WA_ACTS = {
     window.open(r.data.signedUrl, '_blank', 'noopener'); },
 };
 
+Object.assign(window.WA_ACTS, ACTS_DISP);
+
 /* ---------- digitação (sem perder o texto ao redesenhar) ---------- */
+// Redesenha e devolve o foco/cursor ao campo em que a pessoa estava digitando
+const redesenhaFoco = (sel, ms) => { clearTimeout(WA._tf); WA._tf = setTimeout(() => { const a = document.activeElement, p = a && a.selectionStart;
+  redesenha(); const i = document.querySelector(sel); if(i){ i.focus(); try { if(p != null) i.setSelectionRange(p, p); } catch(_){} } }, ms ?? 300); };
+document.addEventListener('input', ev => { const t = ev.target, n = WA.disp.novo, m = WA.disp.criar;
+  if(t.matches('[data-wa-d]') && n && t.tagName !== 'SELECT'){ n[t.dataset.waD] = t.value; if(['q','colar','semNome'].includes(t.dataset.waD)) redesenhaFoco(`[data-wa-d="${t.dataset.waD}"]`); }
+  else if(t.matches('[data-wa-dvar]') && n){ n.vars[+t.dataset.waDvar] = t.value; redesenhaFoco(`[data-wa-dvar="${t.dataset.waDvar}"]`, 500); }
+  else if(t.matches('[data-wa-m]') && m && t.tagName !== 'SELECT'){ m[t.dataset.waM] = t.value; if(t.dataset.waM === 'corpo') redesenhaFoco('[data-wa-m="corpo"]', 600); }
+  else if(t.matches('[data-wa-mex]') && m) m.exemplos[+t.dataset.waMex] = t.value; });
+document.addEventListener('change', ev => { const t = ev.target, n = WA.disp.novo, m = WA.disp.criar;
+  if(t.matches('select[data-wa-d]') && n){ n[t.dataset.waD] = t.value;
+    if(t.dataset.waD === 'conta_id' && !tplDisp()){ const x = WA.templates.find(x => !x.conta_id || x.conta_id === n.conta_id); n.tpl = x ? x.id : ''; }
+    if(['tpl','conta_id'].includes(t.dataset.waD)) n.vars = varsPadrao(tplDisp());
+    redesenha(); }
+  else if(t.matches('[data-wa-dsel]') && n){ if(t.checked) n.sel[t.dataset.waDsel] = true; else delete n.sel[t.dataset.waDsel]; redesenhaFoco('[data-wa-d="q"]', 0); }
+  else if(t.matches('select[data-wa-m]') && m) m[t.dataset.waM] = t.value; });
 document.addEventListener('input', ev => { const t = ev.target;
   if(t.matches('[data-wa-txt]')){ WA.rascunho[WA.sel] = t.value; buscarSug(t); }
   else if(t.matches('[data-wa-nota]')) WA.notaTxt[WA.sel] = t.value;
@@ -994,6 +1218,22 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}
+.wa-chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);vertical-align:1px}
+.wa-disp-cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.wa-disp-cab h3{margin:0 0 2px}
+.wa-disp{border:1px solid var(--line,#dce1e9);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.wa-disp-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}.wa-disp-top small{display:block;color:var(--muted,#5a6576);font-size:12px;margin-top:2px}
+.wa-prog{height:8px;border-radius:999px;background:var(--surface-2,#eef1f5);overflow:hidden}.wa-prog i{display:block;height:100%;background:#1a9e55;border-radius:999px}
+.wa-disp-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px}.wa-disp-nums div{display:flex;flex-direction:column}.wa-disp-nums b{font-size:17px}.wa-disp-nums small{font-size:11.5px;color:var(--muted,#5a6576)}
+.wa-disp-itens{max-height:320px;overflow:auto}
+.wa-disp-filtro{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.wa-disp-filtro select,.wa-disp-filtro input{width:auto}.wa-disp-filtro input[type=search]{min-width:220px;flex:1;max-width:360px}.wa-disp-filtro small{color:var(--muted,#5a6576)}
+.wa-disp-cli{max-height:300px;overflow:auto;border:1px solid var(--line,#dce1e9);border-radius:8px;padding:4px 8px;display:flex;flex-direction:column}
+.wa-disp-cli label{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line,#eef1f5);cursor:pointer}
+.wa-disp-cli label small{color:var(--muted,#5a6576);font-size:12px;white-space:nowrap}.wa-disp-cli label.sem{opacity:.55;cursor:default}
+.wa-disp-prev,.wa-disp-res .prev{white-space:pre-wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:8px 10px;margin:0;font-size:13px}
+.wa-disp-res{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line,#dce1e9);padding-top:10px}.wa-disp-res small{color:var(--muted,#5a6576)}.wa-disp-res .btn{align-self:flex-start}
+.wa-rel .wa-grade label,.wa-rel>label,.wa-mod-novo label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.wa-horas{display:flex;gap:6px;align-items:center}.wa-horas select{width:auto}
+.wa-mod-txt{max-width:460px;white-space:pre-wrap;font-size:12.5px}
 @media (max-width:760px){.wa-et{grid-template-columns:44px minmax(0,1fr)}.wa-et .btn{grid-column:span 1}.wa{grid-template-columns:1fr;height:auto}.wa-lista{max-height:40vh;border-right:0;border-bottom:1px solid var(--line,#dce1e9)}.wa-chat{min-height:60vh}.wa-b{max-width:88%}}
 </style>`;
 })();
