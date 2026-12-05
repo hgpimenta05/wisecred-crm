@@ -232,7 +232,7 @@ function telaChat(){
       ${WA.grav && WA.grav.conversa === c.id ? `<div class="wa-anexo wa-grav"><span class="rec">●</span> Gravando <b data-wa-rec-t>${fmtSeg(WA.grav.seg)}</b><button class="btn" data-act="wa-grav-cancelar">Cancelar</button><button class="btn pri" data-act="wa-grav-enviar">Parar e enviar</button></div>` : ''}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
-      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
+      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
@@ -355,7 +355,8 @@ const LIMITE = { image:5, video:16, audio:16, document:50 };
 const iconeArq = mime => ({ image:'🖼️', video:'🎬', audio:'🎵', document:'📄' })[tipoMeta(mime)];
 const tamanhoArq = b => !b ? '' : b < 1048576 ? Math.max(1, Math.round(b/1024)) + ' KB' : (b/1048576).toFixed(1).replace('.', ',') + ' MB';
 const nomeSeguro = n => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w.\-]+/g,'_').slice(-80);
-const mimeDe = f => f.type || ({ pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', mp4:'video/mp4', mp3:'audio/mpeg', ogg:'audio/ogg', m4a:'audio/mp4', opus:'audio/ogg' })[(f.name.split('.').pop()||'').toLowerCase()] || 'application/octet-stream';
+const NORMAL = { 'audio/x-m4a':'audio/mp4', 'audio/m4a':'audio/mp4', 'audio/mp3':'audio/mpeg', 'audio/opus':'audio/ogg', 'audio/x-aac':'audio/aac' };
+const mimeDe = f => NORMAL[(f.type||'').toLowerCase()] || f.type || ({ pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', mp4:'video/mp4', mp3:'audio/mpeg', ogg:'audio/ogg', m4a:'audio/mp4', opus:'audio/ogg' })[(f.name.split('.').pop()||'').toLowerCase()] || 'application/octet-stream';
 async function subirArquivo(f, pasta){
   const mime = mimeDe(f), t = tipoMeta(mime), emp = pasta === 'biblioteca' ? (WA.contas[0]||{}).empresa_id : (WA.conversas.find(x => x.id === WA.sel)||{}).empresa_id;
   if(f.size > LIMITE[t] * 1048576) { aviso(`${f.name}: grande demais. Limite da Meta para ${({image:'foto',video:'vídeo',audio:'áudio',document:'documento'})[t]}: ${LIMITE[t]} MB.`, true); return null; }
@@ -374,12 +375,19 @@ async function subirArquivo(f, pasta){
    A Meta aceita áudio em OGG/Opus (vira mensagem de voz), MP4/AAC, MP3...
    O Chrome grava em WebM/Opus: aqui o áudio é só reembalado em OGG, sem perder qualidade. */
 const podeGravar = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+// Plano B: abre o gravador de voz do próprio celular (não precisa da permissão do site)
+function gravadorDoCelular(){
+  const i = document.querySelector('[data-wa-file-audio]'); if(!i) return false;
+  aviso('O navegador não liberou o microfone para o site. Abrindo o gravador do celular: grave e confirme que o áudio vem anexado.');
+  i.click(); return true;
+}
 const fmtSeg = n => Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
 async function gravarInicio(){
   if(WA.grav) return;
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
   catch(e){ const n = (e && e.name) || ''; let estado = ''; try { estado = (await navigator.permissions.query({ name:'microphone' })).state; } catch(_){}
     console.warn('microfone', n, e && e.message, estado);
+    if(n === 'NotAllowedError' && gravadorDoCelular()) return;
     if(n === 'NotAllowedError') return aviso(`O navegador recusou o microfone sem perguntar (permissão: ${estado || '?'}; detalhe: ${(e && e.message) || n}). Se você abriu o CRM por um link dentro de outro app (WhatsApp, Claude, e-mail), abra direto no Chrome digitando wisecred-crm.vercel.app. No Chrome: ⋮ › Configurações › Configurações do site › Microfone: deixe "Perguntar antes" ligado e tire o site da lista de bloqueados.`, true);
     return aviso(n === 'NotFoundError' ? 'Nenhum microfone encontrado neste aparelho.'
       : n === 'NotReadableError' ? 'O microfone está sendo usado por outro aplicativo (ligação, gravador...). Feche o outro e tente de novo.'
