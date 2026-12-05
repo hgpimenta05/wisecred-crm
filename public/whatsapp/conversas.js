@@ -63,7 +63,7 @@ function assinar(){
       if(eventType === 'DELETE') return;
       const i = WA.conversas.findIndex(c => c.id === n.id); if(i >= 0) WA.conversas[i] = n; else WA.conversas.unshift(n);
       WA.conversas.sort((a,b) => (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''));
-      if(n.id === WA.sel && n.nao_lidas > 0 && document.hasFocus()) sb.rpc('wa_marcar_lida', {p_conversa:n.id});
+      if(n.id === WA.sel && n.nao_lidas > 0 && document.hasFocus()) sb.rpc('wa_marcar_lida', {p_conversa:n.id}).then(() => {});
       redesenha();
     })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_mensagens'}, ({new:m}) => {
@@ -93,7 +93,7 @@ async function abrir(id){
   if(r.error) return aviso(r.error.message, true);
   WA.notas[id] = n.error ? [] : n.data;
   WA.msgs[id] = r.data; redesenha(); rolarFim();
-  const c = WA.conversas.find(x => x.id === id); if(c && c.nao_lidas){ c.nao_lidas = 0; sb.rpc('wa_marcar_lida', {p_conversa:id}); }
+  const c = WA.conversas.find(x => x.id === id); if(c && c.nao_lidas){ c.nao_lidas = 0; sb.rpc('wa_marcar_lida', {p_conversa:id}).then(r => { if(r.error) console.warn('marcar lida', r.error.message); }); }
 }
 const rolarFim = () => requestAnimationFrame(() => { const el = document.querySelector('.wa-msgs'); if(el) el.scrollTop = el.scrollHeight; });
 
@@ -387,7 +387,7 @@ async function gravarInicio(){
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
   catch(e){ const n = (e && e.name) || ''; let estado = ''; try { estado = (await navigator.permissions.query({ name:'microphone' })).state; } catch(_){}
     console.warn('microfone', n, e && e.message, estado);
-    if(n === 'NotAllowedError' && gravadorDoCelular(`${n}: ${(e && e.message) || '-'} · permissão ${estado || '?'}`)) return;
+    if(n === 'NotAllowedError') return aviso(`O celular recusou o microfone (${(e && e.message) || n}; permissão ${estado || '?'}). Enquanto isso, grave o áudio no gravador do celular ou no WhatsApp e anexe pelo 📎.`, true);
     if(n === 'NotAllowedError') return aviso(`O navegador recusou o microfone sem perguntar (permissão: ${estado || '?'}; detalhe: ${(e && e.message) || n}). Se você abriu o CRM por um link dentro de outro app (WhatsApp, Claude, e-mail), abra direto no Chrome digitando wisecred-crm.vercel.app. No Chrome: ⋮ › Configurações › Configurações do site › Microfone: deixe "Perguntar antes" ligado e tire o site da lista de bloqueados.`, true);
     return aviso(n === 'NotFoundError' ? 'Nenhum microfone encontrado neste aparelho.'
       : n === 'NotReadableError' ? 'O microfone está sendo usado por outro aplicativo (ligação, gravador...). Feche o outro e tente de novo.'

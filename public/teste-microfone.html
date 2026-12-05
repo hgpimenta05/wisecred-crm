@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Teste do microfone</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;margin:0;padding:24px 16px;background:#fafbfc;color:#17202c}button{font:inherit;padding:14px 20px;border-radius:10px;border:0;background:#2747b8;color:#fff;width:100%}pre{white-space:pre-wrap;background:#eef1f5;padding:12px;border-radius:8px;font-size:14px}</style></head>
+<body><h1>Teste do microfone</h1><p>Toque no botão. Deve aparecer o pedido do Chrome para usar o microfone.</p>
+<button id="b">Testar microfone</button><pre id="o">Aguardando…</pre>
+<script>
+const o=document.getElementById('o'), log=t=>o.textContent+= '\n'+t;
+o.textContent='Navegador: '+navigator.userAgent+'\nSeguro (https): '+window.isSecureContext+'\nEm moldura: '+(window.top!==window.self);
+if(navigator.permissions) navigator.permissions.query({name:'microphone'}).then(p=>log('Permissão antes: '+p.state)).catch(e=>log('Permissão antes: ? '+e));
+if(document.featurePolicy) log('Política do site permite microfone: '+document.featurePolicy.allowsFeature('microphone'));
+document.getElementById('b').onclick=async()=>{try{const s=await navigator.mediaDevices.getUserMedia({audio:true});log('✅ FUNCIONOU: microfone liberado');s.getTracks().forEach(t=>t.stop());}catch(e){log('❌ '+e.name+': '+e.message);}
+ if(navigator.permissions){const p=await navigator.permissions.query({name:'microphone'});log('Permissão depois: '+p.state);}};
+</script></body></html>
