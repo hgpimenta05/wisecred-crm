@@ -387,6 +387,8 @@ async function gravarInicio(){
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
   catch(e){ const n = (e && e.name) || ''; let estado = ''; try { estado = (await navigator.permissions.query({ name:'microphone' })).state; } catch(_){}
     console.warn('microfone', n, e && e.message, estado);
+    const pol = document.featurePolicy && document.featurePolicy.allowsFeature ? document.featurePolicy.allowsFeature('microphone') : null;
+    if(n === 'NotAllowedError' && pol === false) return aviso('Esta aba do CRM ainda está com a versão antiga do site, que bloqueava o microfone. Feche esta aba do Chrome (no quadradinho com o número, no X da aba) e abra o CRM de novo digitando o endereço.', true);
     if(n === 'NotAllowedError') return aviso(`O celular recusou o microfone (${(e && e.message) || n}; permissão ${estado || '?'}). Enquanto isso, grave o áudio no gravador do celular ou no WhatsApp e anexe pelo 📎.`, true);
     if(n === 'NotAllowedError') return aviso(`O navegador recusou o microfone sem perguntar (permissão: ${estado || '?'}; detalhe: ${(e && e.message) || n}). Se você abriu o CRM por um link dentro de outro app (WhatsApp, Claude, e-mail), abra direto no Chrome digitando wisecred-crm.vercel.app. No Chrome: ⋮ › Configurações › Configurações do site › Microfone: deixe "Perguntar antes" ligado e tire o site da lista de bloqueados.`, true);
     return aviso(n === 'NotFoundError' ? 'Nenhum microfone encontrado neste aparelho.'
