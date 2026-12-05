@@ -8,7 +8,7 @@
 const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
-  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null };
+  notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false } };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
 const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
@@ -149,8 +149,8 @@ window.vConversas = function(){
   requestAnimationFrame(carregarImgs);
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions">${WA.etapas.length ? `<button class="btn" data-act="wa-modo">${WA.modo === 'funil' ? 'Ver conversas' : 'Ver funil'}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
-  ${WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
+    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  ${WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
@@ -264,6 +264,7 @@ function painelAcao(c){
   if(WA.acao === 'encerrar') return `<div class="wa-painel"><b>Encerrar conversa</b>
     <label>Motivo<select data-wa-f="motivo"><option value="">Escolha…</option>${WA.motivos.map(m => `<option${f.motivo===m.nome?' selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Observação (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: pedir extrato atualizado em março"></label>
+    ${janelaAberta(c) && !c.optout_em ? `<label class="wa-chk"><input type="checkbox" data-wa-aval${f.aval !== false ? ' checked' : ''}> Pedir nota de 0 a 10 ao cliente</label><small>Vai a mensagem: "${esc(preencher(TEXTO_AVAL))}"</small>` : ''}
     <div class="wa-acoes"><button class="btn pri" data-act="wa-encerrar">Encerrar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
   if(WA.acao === 'programar') return painelProgramar(c);
   if(WA.acao === 'retorno'){ if(!f.quando) f.quando = amanha9();
@@ -316,6 +317,45 @@ function avisarRetornos(){
     aviso(`⏰ Retorno: ${c ? nomeConv(c) : 'cliente'}${r.texto ? ' · ' + r.texto : ''}`);
   });
 }
+/* ---------- relatórios ---------- */
+const TEXTO_AVAL = 'Obrigado pelo contato, {nome}! De 0 a 10, quanto você recomendaria o nosso atendimento? Responda só com o número.';
+function periodoRel(){
+  const r = WA.rel, agora = new Date(), ini = d => { d.setHours(0,0,0,0); return d; };
+  if(r.per === 'hoje') return [ini(new Date()), agora];
+  if(r.per === 'mes') return [ini(new Date(agora.getFullYear(), agora.getMonth(), 1)), agora];
+  if(r.per === 'mespass') return [new Date(agora.getFullYear(), agora.getMonth()-1, 1), new Date(agora.getFullYear(), agora.getMonth(), 1)];
+  if(r.per === 'outro' && r.de && r.ate){ const a = new Date(r.ate + 'T00:00'); a.setDate(a.getDate()+1); return [new Date(r.de + 'T00:00'), a]; }
+  const d = ini(new Date()); d.setDate(d.getDate() - (+r.per - 1)); return [d, agora];
+}
+async function carregarRel(){
+  const [de, ate] = periodoRel(); WA.rel.carregando = true; redesenha();
+  const r = await sb.rpc('wa_relatorio', { p_de:de.toISOString(), p_ate:ate.toISOString() });
+  WA.rel.carregando = false; if(r.error){ WA.rel.dados = null; WA.rel.erro = /function|does not exist/i.test(r.error.message) ? 'Os relatórios ainda não foram ligados no banco.' : r.error.message; }
+  else { WA.rel.dados = r.data; WA.rel.erro = ''; } redesenha();
+}
+const tempo = s => s == null ? '—' : s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s/60) + ' min' : s < 86400 ? (s/3600).toFixed(1).replace('.', ',') + ' h' : (s/86400).toFixed(1).replace('.', ',') + ' dias';
+function telaRel(){
+  const r = WA.rel, d = r.dados, per = [['hoje','Hoje'],['7','7 dias'],['30','30 dias'],['mes','Este mês'],['mespass','Mês passado'],['outro','Escolher datas']];
+  const barras = (itens, rot, cor) => { const max = Math.max(1, ...itens.map(x => x.qtd)); return itens.map(x => `<div class="wa-barra"><span title="${esc(rot(x))}">${esc(rot(x))}</span><i style="width:${Math.max(3, x.qtd/max*100)}%;background:${cor(x)}"></i><b>${x.qtd}</b></div>`).join(''); };
+  const notas = d ? d.notas : [], nn = notas.reduce((t,x) => t + x.qtd, 0), media = nn ? notas.reduce((t,x) => t + x.nota*x.qtd, 0)/nn : null;
+  const prom = notas.filter(x => x.nota >= 9).reduce((t,x) => t + x.qtd, 0), detr = notas.filter(x => x.nota <= 6).reduce((t,x) => t + x.qtd, 0);
+  const num = (v, t, dica) => `<div class="wa-num"${dica ? ` title="${esc(dica)}"` : ''}><b>${v}</b><small>${t}</small></div>`;
+  return `<div class="wa-rel">
+    <div class="wa-filtros wa-rel-per">${per.map(([k,t]) => `<button class="${r.per===k?'on':''}" data-act="wa-rel-per" data-v="${k}">${t}</button>`).join('')}
+      ${r.per === 'outro' ? `<input type="date" data-wa-rel="de" value="${esc(r.de)}" aria-label="De"><input type="date" data-wa-rel="ate" value="${esc(r.ate)}" aria-label="Até"><button class="btn pri" data-act="wa-rel-ir">Ver</button>` : ''}</div>
+    ${r.carregando ? '<p class="wa-vazio">Calculando…</p>' : r.erro ? `<p class="wa-vazio">${esc(r.erro)}</p>` : !d ? '' : `
+    ${d.todos ? '' : '<p class="wa-nota">Você está vendo só os seus números. Quem edita o atendimento vê a equipe toda.</p>'}
+    <div class="wa-nums">${num(d.novas, 'conversas novas')}${num(d.recebidas, 'mensagens recebidas')}${num(d.enviadas, 'mensagens enviadas')}${num(tempo(d.mediana_seg), 'tempo típico de resposta', 'Metade das respostas saiu mais rápido que isso (mediana).')}${num(d.sem_resposta, 'clientes sem resposta', 'O cliente escreveu e ninguém respondeu ainda.')}${num(media == null ? '—' : media.toFixed(1).replace('.', ','), nn ? `nota média (${nn} ${nn === 1 ? 'avaliação' : 'avaliações'})` : 'nota média')}</div>
+    <h4>Por atendente</h4>
+    ${d.atendentes.length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th>Atendente</th><th>Conversas</th><th>Mensagens enviadas</th><th>Tempo típico de resposta</th><th>Encerradas</th><th>Nota média</th></tr></thead><tbody>
+      ${d.atendentes.map(a => `<tr><td>${esc(nomeLogin(a.login))}</td><td>${a.conversas}</td><td>${a.enviadas}</td><td>${tempo(a.mediana_seg)}${a.respondidas ? ` <small>(${a.respondidas})</small>` : ''}</td><td>${a.encerradas || ''}</td><td>${a.nota_media != null ? String(a.nota_media).replace('.', ',') + ` <small>(${a.notas})</small>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="wa-nota">Nenhum atendimento no período.</p>'}
+    <div class="wa-rel-cols">
+      <div><h4>Motivos de encerramento</h4>${d.motivos.length ? barras(d.motivos, x => x.motivo, () => 'var(--accent,#2747b8)') : '<p class="wa-nota">Nenhuma conversa encerrada no período.</p>'}</div>
+      <div><h4>Entraram em cada etapa do funil</h4>${d.etapas.length ? barras(d.etapas, x => x.etapa, x => x.cor) : '<p class="wa-nota">Nenhuma mudança de etapa no período.</p>'}</div>
+      <div><h4>Avaliações (0 a 10)</h4>${nn ? `<p class="wa-nota">${Math.round(prom/nn*100)}% deram 9 ou 10 · ${Math.round(detr/nn*100)}% deram 6 ou menos</p>${barras(notas.slice().reverse(), x => 'Nota ' + x.nota, x => x.nota >= 9 ? '#16a34a' : x.nota >= 7 ? '#eab308' : '#dc2626')}` : '<p class="wa-nota">Nenhuma avaliação no período. Ao encerrar uma conversa, marque "Pedir nota de 0 a 10".</p>'}</div>
+    </div>`}</div>`;
+}
+
 function telaPainel(){
   const ab = WA.conversas.filter(c => c.status !== 'encerrada'), hoje = new Date().toDateString();
   const enc = WA.conversas.filter(c => c.status === 'encerrada' && c.encerrada_em && new Date(c.encerrada_em).toDateString() === hoje);
@@ -658,6 +698,10 @@ window.WA_ACTS = {
     WA.conversas.forEach(c => { c.etiquetas = (c.etiquetas||[]).filter(x => x !== e.nome); }); if(WA.fTag === e.nome) WA.fTag = '';
     await carregarListas(); aviso('Etiqueta apagada.'); redesenha(); },
   'wa-rp-salvar': el => salvarRp(el.closest('.wa-rp')),
+  'wa-ver': el => { WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); redesenha(); },
+  'wa-rel-per': el => { WA.rel.per = el.dataset.v; if(el.dataset.v !== 'outro') carregarRel(); redesenha(); },
+  'wa-rel-ir': () => { const de = document.querySelector('[data-wa-rel=de]'), ate = document.querySelector('[data-wa-rel=ate]'); WA.rel.de = de && de.value; WA.rel.ate = ate && ate.value;
+    if(!WA.rel.de || !WA.rel.ate) return aviso('Escolha as duas datas.', true); carregarRel(); },
   'wa-modo': () => { WA.modo = WA.modo === 'funil' ? 'lista' : 'funil'; WA.cad = false; WA.config = false; WA.nova = null; redesenha(); },
   'wa-card': (el, ev) => { if(WA._arrastou) return; WA.modo = 'lista'; WA.cad = false; abrir(el.dataset.id); },
   'wa-fe-salvar': el => salvarEtapa(el.closest('.wa-etapa')),
@@ -768,6 +812,8 @@ window.WA_ACTS = {
     const para = f.para !== undefined ? f.para : (document.querySelector('[data-wa-f=para]')||{}).value || '';
     if(await rpc('wa_transferir', { p_conversa:id, p_para:para, p_nota:f.obs||null }, para ? 'Conversa transferida para ' + nomeLogin(para) + '.' : 'Conversa devolvida para a fila.')){ WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
   'wa-encerrar': async el => { const id = WA.sel; const f = WA.form; if(!f.motivo) return aviso('Escolha o motivo do encerramento.', true); el.disabled = true;
+    const cb = document.querySelector('[data-wa-aval]');
+    if(cb && cb.checked){ if(await rpc('wa_pedir_avaliacao', { p_conversa:id })) await enviar({ conversa_id:id, texto:preencher(TEXTO_AVAL) }); }
     if(await rpc('wa_encerrar', { p_conversa:id, p_motivo:f.motivo, p_obs:f.obs||null }, 'Conversa encerrada.')){ WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
   'wa-mo-salvar': async el => { const box = el.closest('.wa-mo'); const id = box.dataset.id, nome = box.querySelector('[name=nome]').value.trim(); if(!nome) return aviso('Escreva o motivo.', true);
     const r = id ? await sb.from('wa_motivos').update({ nome }).eq('id', id) : await sb.from('wa_motivos').insert({ nome, ordem: WA.motivos.length });
@@ -794,6 +840,7 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
 document.addEventListener('change', async ev => { const t = ev.target;
+  if(t.matches('[data-wa-aval]')){ WA.form.aval = t.checked; return; }
   if(t.matches('[data-wa-file]')){ const f = t.files[0]; if(!f) return; const id = WA.sel; WA.subindo = true;
     let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
   if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; let ok = 0;
@@ -924,6 +971,12 @@ const CSS = `<style>
 .wa-tab{width:100%;border-collapse:collapse;font-size:13px}.wa-tab th,.wa-tab td{padding:6px 8px;border-bottom:1px solid var(--line,#eef1f5);text-align:left}.wa-tab th{font-size:12px;color:var(--muted,#5a6576);font-weight:600}.wa-tab td.esp{color:#1a9e55;font-weight:700}
 .wa-rts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.wa-rts li.venc small{color:var(--bad,#b8322b)}.wa-rts small{color:var(--muted,#5a6576)}
 .wa-grav .rec{color:#e53935;animation:wa-pisca 1s infinite}@keyframes wa-pisca{50%{opacity:.2}}.wa-grav .btn{padding:3px 10px}.wa-grav .btn:first-of-type{margin-left:auto}
+.wa-rel{border:1px solid var(--line,#dce1e9);border-radius:10px;background:var(--surface,#fff);padding:14px 16px;display:flex;flex-direction:column;gap:10px}.wa-rel h4{margin:6px 0 4px;font-size:14px}
+.wa-rel-per{padding:0;align-items:center}.wa-rel-per input{width:auto;font-size:12px;padding:2px 6px}.wa-rel-per .btn{padding:2px 10px;font-size:12px}
+.wa-tabwrap{overflow-x:auto}.wa-tab small{color:var(--muted,#5a6576)}
+.wa-rel-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.wa-barra{display:grid;grid-template-columns:minmax(0,150px) 1fr 34px;gap:8px;align-items:center;font-size:12px;margin:3px 0}.wa-barra span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wa-barra i{display:block;height:12px;border-radius:3px}.wa-barra b{text-align:right}
+.wa-chk{flex-direction:row!important;align-items:center;gap:8px}.wa-chk input{width:auto}
 .wa-anexo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface-2,#eef1f5);border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px}.wa-anexo small{color:var(--muted,#5a6576)}.wa-anexo .lnk{margin-left:auto}
 label.wa-raio{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .wa-foto{display:block;border:0;padding:0;background:none;cursor:zoom-in;margin-bottom:4px}.wa-foto img{max-width:240px;max-height:240px;border-radius:8px;display:block;min-width:60px;min-height:40px;background:var(--surface-2,#eef1f5)}
