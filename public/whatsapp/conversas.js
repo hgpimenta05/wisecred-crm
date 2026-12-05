@@ -376,9 +376,9 @@ async function subirArquivo(f, pasta){
    O Chrome grava em WebM/Opus: aqui o áudio é só reembalado em OGG, sem perder qualidade. */
 const podeGravar = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 // Plano B: abre o gravador de voz do próprio celular (não precisa da permissão do site)
-function gravadorDoCelular(){
+function gravadorDoCelular(det){
   const i = document.querySelector('[data-wa-file-audio]'); if(!i) return false;
-  aviso('O navegador não liberou o microfone para o site. Abrindo o gravador do celular: grave e confirme que o áudio vem anexado.');
+  aviso(`Microfone recusado pelo navegador (${det}). Na tela que abrir, escolha o gravador de voz, ou um áudio já gravado.`, true);
   i.click(); return true;
 }
 const fmtSeg = n => Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
@@ -387,7 +387,7 @@ async function gravarInicio(){
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
   catch(e){ const n = (e && e.name) || ''; let estado = ''; try { estado = (await navigator.permissions.query({ name:'microphone' })).state; } catch(_){}
     console.warn('microfone', n, e && e.message, estado);
-    if(n === 'NotAllowedError' && gravadorDoCelular()) return;
+    if(n === 'NotAllowedError' && gravadorDoCelular(`${n}: ${(e && e.message) || '-'} · permissão ${estado || '?'}`)) return;
     if(n === 'NotAllowedError') return aviso(`O navegador recusou o microfone sem perguntar (permissão: ${estado || '?'}; detalhe: ${(e && e.message) || n}). Se você abriu o CRM por um link dentro de outro app (WhatsApp, Claude, e-mail), abra direto no Chrome digitando wisecred-crm.vercel.app. No Chrome: ⋮ › Configurações › Configurações do site › Microfone: deixe "Perguntar antes" ligado e tire o site da lista de bloqueados.`, true);
     return aviso(n === 'NotFoundError' ? 'Nenhum microfone encontrado neste aparelho.'
       : n === 'NotReadableError' ? 'O microfone está sendo usado por outro aplicativo (ligação, gravador...). Feche o outro e tente de novo.'
