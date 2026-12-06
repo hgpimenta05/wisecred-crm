@@ -9,6 +9,7 @@ const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:nul
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
+  ia:{ sugerindo:false, resumo:{}, transcrevendo:{} },
   disp:{ lista:null, resumo:{}, itens:{}, novo:null, modelos:null, criar:null, carregando:false, erro:'' } };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
@@ -236,11 +237,12 @@ function telaChat(){
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
       ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
+      <button class="btn wa-raio" data-act="wa-ia-sugerir" title="Sugerir resposta com IA (você revisa antes de enviar)" aria-label="Sugerir resposta com IA"${WA.ia.sugerindo ? ' disabled' : ''}>${WA.ia.sugerindo ? '…' : '✨'}</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
       <div class="wa-faixa">Passaram 24h desde a última mensagem do cliente. Pela regra da Meta, só dá para retomar com um modelo aprovado.</div>
       ${formModelo(c.conta_id)}`}
-      <div class="wa-lnks"><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button>${WA.temProg && !c.optout_em ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="programar">🕓 Programar mensagem</button>` : ''}</div>`}</footer>`;
+      <div class="wa-lnks"><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button><button class="lnk wa-lnk-nota" data-act="wa-ia-resumo">✨ Resumo da conversa</button>${WA.temProg && !c.optout_em ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="programar">🕓 Programar mensagem</button>` : ''}</div>`}</footer>`;
 }
 
 /* ---------- notas internas, transferir e encerrar ---------- */
@@ -269,6 +271,10 @@ function painelAcao(c){
     ${janelaAberta(c) && !c.optout_em ? `<label class="wa-chk"><input type="checkbox" data-wa-aval${f.aval !== false ? ' checked' : ''}> Pedir nota de 0 a 10 ao cliente</label><small>Vai a mensagem: "${esc(preencher(TEXTO_AVAL))}"</small>` : ''}
     <div class="wa-acoes"><button class="btn pri" data-act="wa-encerrar">Encerrar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
   if(WA.acao === 'programar') return painelProgramar(c);
+  if(WA.acao === 'resumo'){ const r = WA.ia.resumo[c.id];
+    return `<div class="wa-painel nota"><b>✨ Resumo da conversa</b><small>Feito pela IA com as últimas mensagens e notas. Confira antes de usar.</small>
+    ${r == null ? '<p class="prev">Resumindo…</p>' : `<textarea rows="6" data-wa-resumo>${esc(r)}</textarea>`}
+    <div class="wa-acoes">${r == null ? '' : `<button class="btn pri" data-act="wa-ia-nota">Salvar como nota interna</button><button class="btn" data-act="wa-ia-resumo">Refazer</button>`}<button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`; }
   if(WA.acao === 'retorno'){ if(!f.quando) f.quando = amanha9();
     return `<div class="wa-painel"><b>Agendar retorno</b><small>Lembrete para retomar este cliente. Quem for o responsável recebe um aviso na hora.</small>
     <label>Quando<input type="datetime-local" data-wa-f="quando" value="${esc(f.quando)}"></label>
@@ -519,7 +525,7 @@ const textoMsg = m => {
 };
 const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
   ${m.midia && m.midia.caminho && /^image\//.test(m.midia.mime||'') ? `<button class="wa-foto" data-act="wa-midia" data-id="${m.id}" aria-label="Abrir imagem"><img data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}" alt=""></button>` : ''}
-  ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio>` : ''}
+  ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio>${m.midia.transcricao ? `<small class="wa-transc">📝 ${esc(m.midia.transcricao)}</small>` : `<button class="lnk wa-transc-btn" data-act="wa-ia-transcrever" data-id="${m.id}"${WA.ia.transcrevendo[m.id] ? ' disabled' : ''}>${WA.ia.transcrevendo[m.id] ? 'Transcrevendo…' : '📝 Transcrever áudio'}</button>`}` : ''}
   ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
   <p>${esc(textoMsg(m)).replace(/\n/g,'<br>')}</p>
@@ -1038,7 +1044,32 @@ window.WA_ACTS = {
     window.open(r.data.signedUrl, '_blank', 'noopener'); },
 };
 
-Object.assign(window.WA_ACTS, ACTS_DISP);
+
+/* ---------- IA (OpenAI): sugerir resposta, resumo e transcrição ---------- */
+async function chamarIA(corpo){
+  const { data, error } = await sb.functions.invoke('whatsapp-ia', { body: corpo });
+  let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
+  if(msg){ aviso(msg, true); return null; } return data;
+}
+const ACTS_IA = {
+  'wa-ia-sugerir': async () => { const id = WA.sel; if(!id || WA.ia.sugerindo) return; WA.ia.sugerindo = true; redesenha();
+    const atual = (WA.rascunho[id]||'').trim();
+    const r = await chamarIA({ acao:'sugerir', conversa_id:id, pedido: atual && atual.length < 200 ? atual : undefined });
+    WA.ia.sugerindo = false;
+    if(r && r.texto){ WA.rascunho[id] = r.texto; aviso('Sugestão pronta. Revise e edite antes de enviar.'); }
+    redesenha(); requestAnimationFrame(() => { const t = document.querySelector('[data-wa-txt]'); if(t){ t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); },
+  'wa-ia-resumo': async () => { const id = WA.sel; if(!id) return; WA.acao = 'resumo'; WA.form = {}; delete WA.ia.resumo[id]; redesenha();
+    const r = await chamarIA({ acao:'resumir', conversa_id:id });
+    if(!r){ if(WA.acao === 'resumo') WA.acao = null; return redesenha(); }
+    WA.ia.resumo[id] = r.texto; redesenha(); },
+  'wa-ia-nota': async el => { const id = WA.sel; const t = ((document.querySelector('[data-wa-resumo]')||{}).value || '').trim(); if(!t) return;
+    el.disabled = true; if(await rpc('wa_nota', { p_conversa:id, p_texto:'Resumo: ' + t }, 'Resumo salvo como nota.')){ WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
+  'wa-ia-transcrever': async el => { const mid = el.dataset.id; if(WA.ia.transcrevendo[mid]) return; WA.ia.transcrevendo[mid] = true; redesenha();
+    const r = await chamarIA({ acao:'transcrever', mensagem_id:mid }); delete WA.ia.transcrevendo[mid];
+    if(r){ const m = (WA.msgs[WA.sel]||[]).find(x => x.id === mid); if(m) m.midia = { ...m.midia, transcricao:r.texto }; }
+    redesenha(); },
+};
+Object.assign(window.WA_ACTS, ACTS_DISP, ACTS_IA);
 
 /* ---------- digitação (sem perder o texto ao redesenhar) ---------- */
 // Redesenha e devolve o foco/cursor ao campo em que a pessoa estava digitando
@@ -1218,6 +1249,7 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}
+.wa-transc{display:block;font-size:12.5px;font-style:italic;opacity:.85;margin:0 0 4px;max-width:300px}.wa-transc-btn{font-size:12px;display:block;margin-bottom:4px}
 .wa-chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);vertical-align:1px}
 .wa-disp-cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.wa-disp-cab h3{margin:0 0 2px}
 .wa-disp{border:1px solid var(--line,#dce1e9);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
