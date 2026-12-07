@@ -374,7 +374,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.5</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.6</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -1457,12 +1457,12 @@ function painelEsteira(ps){ const c = estCfg(); const C = cad(); const vis = c.o
   <div class="colgrid">${c.ordem.map(n => { const on = !c.ocultos.includes(n); const i = vis.indexOf(n); const q = ps.filter(p => p.status===n).length;
     return `<div class="colitem"><label><input type="checkbox" data-esto="${h(n)}" ${on?'checked':''}> ${h(n)}${q ? ` <small class="muted num">(${q})</small>` : ''}</label>${on ? `<button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="-1" aria-label="Mover ${h(n)} para a esquerda" ${i===0?'disabled':''}>←</button><button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="1" aria-label="Mover ${h(n)} para a direita" ${i===vis.length-1?'disabled':''}>→</button>` : ''}</div>`; }).join('')}</div></div>`; }
 function vEsteira(){
-  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -30); const ec = estCfg();
+  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -60); const ec = estCfg();
   const stCols = ec.ordem.filter(n => !ec.ocultos.includes(n)).map(n => C.status.find(s => s.nome===n)).filter(Boolean);
   const ps = propostasArr().filter(p => (!e.banco || p.banco===e.banco) && (!e.vend || p.vendedor===e.vend))
-    .filter(p => ['andamento','pendente'].includes(catDe(p.status)) || (p.statusEm||'').slice(0,10) >= lim);
+    .filter(p => ultMud(p).slice(0,10) >= lim);
   return `
-  <div class="head"><div><h1>Esteira de propostas</h1><p>Arraste o cartão para outra coluna para mudar o status (no celular, segure o cartão antes de arrastar). Clique para abrir a proposta. Finalizadas mostram só os últimos 30 dias.</p></div>
+  <div class="head"><div><h1>Esteira de propostas</h1><p>Arraste o cartão para outra coluna para mudar o status (no celular, segure o cartão antes de arrastar). Clique para abrir a proposta. Mostra as propostas com movimentação nos últimos 60 dias.</p></div>
     <div class="actions"><button class="btn${S.estPainel?' on':''}" data-act="es-painel">Colunas</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
   ${S.estPainel ? painelEsteira(ps) : ''}
   ${(() => { const q = ps.filter(p => ec.ocultos.includes(p.status)).length; return q ? `<div class="muted" style="font-size:12.5px">${q} ${plural(q,'proposta está','propostas estão')} em status ocultos. <button class="lnk" data-act="es-painel">Ver colunas</button></div>` : ''; })()}
