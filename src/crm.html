@@ -382,7 +382,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.8</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.9</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -1939,8 +1939,9 @@ function relDiarios(){ const f = S.f.vd; const mes = f.mes || hoje().slice(0,7);
   <div class="cal">${['dom','seg','ter','qua','qui','sex','sáb'].map(d => `<div class="dsem">${d}</div>`).join('')}${cel.join('')}</div>`; }
 
 /* ---------- Financeiro ---------- */
-const FIN_TABS = [['lanc','Lançamentos'],['extrato','Extrato'],['cad','Cadastros']];
-function vFinanceiro(){ const t = subDe('fin', FIN_TABS); return subtabs('fin', FIN_TABS, t) + ({lanc:finLanc, extrato:finExtrato, cad:finCad})[t](); }
+const FIN_TABS = [['lanc','Lançamentos'],['extrato','Extrato'],['nfse','Notas fiscais'],['cad','Cadastros']];
+function vFinanceiro(){ const t = subDe('fin', FIN_TABS); return subtabs('fin', FIN_TABS, t) + ({lanc:finLanc, extrato:finExtrato, nfse:finNfse, cad:finCad})[t](); }
+const finNfse = () => window.vNfse ? window.vNfse() : '<div class="panel"><div class="body empty">Carregando o emissor de notas fiscais…</div></div>';
 const situacaoLanc = x => x.pago ? ['Pago','pag'] : (x.vencimento||'') < hoje() ? ['Vencido','can'] : ['Em aberto','pen'];
 function finLanc(){ const f = S.f.fin; const C = cad();
   const l = Object.values(S.lancamentos).filter(x => (!f.tipo || x.tipo===f.tipo) && (!f.conta || x.conta===f.conta) && (!f.loja || x.loja===f.loja) && (!f.met || x.metodo===f.met) && (!f.cat || (x.itens||[]).some(i => i.categoria===f.cat))
@@ -2832,7 +2833,7 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('keydown', ev => { if(ev.key==='Escape' && !$('#drawer').hidden) fecharDrawer(); });
 
-Object.assign(window, {h, render, toast, S, abrirCliente: verCliente, pode});
+Object.assign(window, {h, render, toast, S, abrirCliente: verCliente, pode, abrirDrawer, fecharDrawer, money, gravar, novoId, cad, opts});
 iniciar();
 })();
 </script>

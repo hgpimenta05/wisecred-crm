@@ -15,6 +15,8 @@ No ar: https://wisecred-crm.vercel.app (cada push na `main` publica sozinho).
 | `public/whatsapp/` | Tela de Conversas (WhatsApp oficial da Meta) |
 | `supabase/migrations/` | Banco: tabelas, regras de acesso (RLS), auditoria, arquivos e WhatsApp |
 | `supabase/functions/` | Funções do WhatsApp (envio e webhook) |
+| `api/`, `lib/nfse/` | Emissor de NFS-e (função do Vercel) |
+| `public/nfse/` | Tela de notas fiscais do Financeiro |
 | `supabase/seed/` | Cria a primeira empresa e o usuário master |
 
 ## Como funciona
@@ -38,6 +40,15 @@ A chave `anon` é pública por desenho. **Nunca** coloque a `service_role` neste
 
 Funções em `supabase/functions/`. Segredos (no Supabase, não aqui): `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` e, opcional, `WHATSAPP_TOKEN`.
 O `whatsapp-webhook` é publicado com `--no-verify-jwt`.
+
+## Nota fiscal de serviço (NFS-e)
+
+Financeiro › Notas fiscais emite NFS-e pelo padrão nacional (Emissor Nacional / Sefin Nacional): emitir, consultar, cancelar, XML e DANFSe (gerado no navegador a partir do XML).
+
+- Banco: `supabase/migrations/20261207000013_nfse.sql` (tabelas `nfse_config` e `nfse_notas`; certificado e senha no Vault).
+- Servidor: `api/nfse.js` (função Node.js do Vercel, região `gru1`) + `lib/nfse/`. Roda em Node porque o servidor do governo pede o certificado de cliente por renegociação TLS, que o Deno das Edge Functions não suporta.
+- Variável no Vercel: `NFSE_SERVIDOR_CHAVE` (a migração guarda só o hash SHA-256 dela). Também usa `SUPABASE_URL` e `SUPABASE_ANON_KEY`.
+- Homologação (produção restrita) é o padrão. Produção só depois que o master libera em Configuração e confirma em cada nota.
 
 ## Desenvolvimento
 
