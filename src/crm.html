@@ -382,7 +382,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.7</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.8</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -738,7 +738,7 @@ function vClientes(){
   const lista = filtrarClientes(); const f = S.fc; const filtrado = f.idDe!==''||f.idAte!==''||f.aniv||f.conv;
   return `
   <div class="head"><div><h1>Clientes</h1><p>${clientesArr().length} ${plural(clientesArr().length,'cliente cadastrado','clientes cadastrados')}${filtrado||S.qCli ? ` · ${lista.length} no filtro` : ''}.</p></div>
-    <div class="actions"><button class="btn" data-act="baixar-tela">Baixar Excel</button><button class="btn pri" data-act="novo-cliente">+ Novo</button></div></div>
+    <div class="actions"><button class="btn" data-act="baixar-tela">${rotBaixar(selVal(S.selCli, S.clientes).length)}</button><button class="btn pri" data-act="novo-cliente">+ Novo</button></div></div>
   <div class="filters">
     <input type="search" id="qCli" placeholder="Digite o nome, CPF ou telefone" value="${h(S.qCli)}" aria-label="Buscar clientes">
     <label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center">Idade de <input type="text" inputmode="numeric" id="fc_idDe" data-fc="idDe" value="${h(f.idDe)}" style="width:56px" aria-label="Idade mínima"> a <input type="text" inputmode="numeric" id="fc_idAte" data-fc="idAte" value="${h(f.idAte)}" style="width:56px" aria-label="Idade máxima"></label>
@@ -746,10 +746,10 @@ function vClientes(){
     <select data-fc="conv" aria-label="Produto">${opts(cad().convenios, f.conv, 'Todos os produtos')}</select>
     ${filtrado ? '<button class="btn sm" data-act="limpar-fc">Limpar filtros</button>' : ''}
   </div>
-  ${souMaster() ? barraSelMaster('cli', lista.map(c => c.id)) : ''}
-  <div class="tablewrap"><table><thead><tr>${souMaster() ? `<th class="ck"><input type="checkbox" id="selCliTodos" aria-label="Selecionar todos" ${lista.length && lista.every(c => S.selCli.has(c.id)) ? 'checked' : ''}></th>` : ''}<th>Nome</th><th>CPF/CNPJ</th><th>RG/I.E</th><th>Nascimento/abertura</th><th class="r">Idade</th><th>Cidade/UF</th><th>Telefones</th><th>Docs</th></tr></thead><tbody>
+  ${podeSel() ? barraSelMaster('cli', lista.map(c => c.id)) : ''}
+  <div class="tablewrap"><table><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selCliTodos" aria-label="Selecionar todos" ${lista.length && lista.every(c => S.selCli.has(c.id)) ? 'checked' : ''}></th>` : ''}<th>Nome</th><th>CPF/CNPJ</th><th>RG/I.E</th><th>Nascimento/abertura</th><th class="r">Idade</th><th>Cidade/UF</th><th>Telefones</th><th>Docs</th></tr></thead><tbody>
   ${lista.length ? lista.map(c => { const x = idade(c.nascimento); const fs = contatosDe(c).map(t => fFone(t.numero)).filter(Boolean);
-    return `<tr class="click" data-act="ver-cliente" data-id="${h(c.id)}">${souMaster() ? `<td class="ck"><input type="checkbox" class="selc" data-id="${h(c.id)}" aria-label="Selecionar" ${S.selCli.has(c.id)?'checked':''}></td>` : ''}<td><b>${h(c.nome)}</b> ${flagsCliente(c)}</td><td class="mono">${h(fDoc(c.cpf))}</td><td class="mono">${h(c.rg)}</td><td class="num">${fData(c.nascimento)}</td><td class="r num">${x==null?'':x+' anos'}</td><td>${h([c.cidade,c.uf].filter(Boolean).join('/'))}</td><td class="mono" style="font-size:12.5px">${fs.map(h).join(' · ')}</td><td style="width:44px">${btnPasta(c.id)}</td></tr>`; }).join('')
+    return `<tr class="click" data-act="ver-cliente" data-id="${h(c.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selc" data-id="${h(c.id)}" aria-label="Selecionar" ${S.selCli.has(c.id)?'checked':''}></td>` : ''}<td><b>${h(c.nome)}</b> ${flagsCliente(c)}</td><td class="mono">${h(fDoc(c.cpf))}</td><td class="mono">${h(c.rg)}</td><td class="num">${fData(c.nascimento)}</td><td class="r num">${x==null?'':x+' anos'}</td><td>${h([c.cidade,c.uf].filter(Boolean).join('/'))}</td><td class="mono" style="font-size:12.5px">${fs.map(h).join(' · ')}</td><td style="width:44px">${btnPasta(c.id)}</td></tr>`; }).join('')
    : `<tr><td colspan="${souMaster()?9:8}" class="empty">${S.qCli||filtrado ? 'Nenhum cliente encontrado para esse filtro.' : 'Nenhum cliente ainda. Use “Novo” para cadastrar o primeiro.'}</td></tr>`}
   </tbody></table></div>`;
 }
@@ -909,7 +909,7 @@ function vPropostas(){
   const bancosUsados = [...new Set([...C.bancos, ...propostasArr().map(p=>p.banco).filter(Boolean)])];
   return `
   <div class="head"><div><h1>Propostas</h1><p>${l.length} ${plural(l.length,'proposta','propostas')} no filtro · ${money(fin)} financiado · ${money(validas.reduce((a,p)=>a+multiplicado(p),0))} de multiplicador · ${money(validas.reduce((a,p)=>a+comissao(p),0))} de comissão prevista nas válidas.</p></div>
-    <div class="actions"><button class="btn${S.colPainel?' on':''}" data-act="colunas">Colunas</button><button class="btn" data-act="exportar">Baixar Excel</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
+    <div class="actions"><button class="btn${S.colPainel?' on':''}" data-act="colunas">Colunas</button><button class="btn" data-act="exportar">${rotBaixar(selVal(S.sel, S.propostas).length)}</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
   <div class="filters">
     <select id="fp_status" data-f="status" aria-label="Status">${opts(C.status.map(s=>s.nome), f.status, 'Todos os status')}</select>
     <select id="fp_banco" data-f="banco" aria-label="Banco">${opts(bancosUsados, f.banco, 'Todos os bancos')}</select>
@@ -1237,19 +1237,25 @@ function vComissao(){
   const t = COM_TABS.some(([k]) => k===S.com) ? S.com : 'tabelas';
   return `<div class="subtabs" role="tablist">${COM_TABS.map(([k,r]) => `<button data-act="com-tab" data-v="${k}" class="${k===t?'on':''}">${r}</button>`).join('')}</div>` + ({tabelas:cTabelas, grupos:cGrupos, repasses:cRepasses, extrato:cExtratoPago, catbonus:cCatBonus, bonus:cBonus})[t]();
 }
+function filtrarTabelas(){ const f = S.ft; const hj = hoje();
+  const ativaT = t => t.ativa!==false && !(t.vigAte && t.vigAte < hj);
+  const dRef = t => f.dref==='vig' ? (t.vigDe||'') : (t.criadoEm||'').slice(0,10);
+  return Object.values(S.tabelas).filter(t => (!f.banco || t.banco===f.banco) && (!f.conv || t.convenio===f.conv) && (!f.prom || t.promotora===f.prom) && (!f.oper || t.operacao===f.oper)
+      && (f.st!=='ativas' || ativaT(t)) && (f.st!=='inativas' || !ativaT(t)) && (!f.de || dRef(t) >= f.de) && (!f.ate || (dRef(t) && dRef(t) <= f.ate))
+      && (!f.q || semAc(t.nome).includes(semAc(f.q)) || String(t.codigo||'')===f.q.trim()))
+    .sort((a,b) => (+b.codigo||0) - (+a.codigo||0) || (a.nome||'').localeCompare(b.nome||'','pt-BR')); }
+/* v0.9.8: "Baixar Excel" baixa só as linhas marcadas; sem marcação, baixa o que está no filtro */
+const selVal = (set, base) => [...set].filter(id => base[id]);
+function rotBaixar(n){ return n ? `Baixar Excel (${n} ${plural(n,'selecionado','selecionados')})` : 'Baixar Excel'; }
+function podeSel(){ return souMaster() || pode('exportar','ver'); }
 function cTabelas(){
   const f = S.ft; const C = cad(); const hj = hoje();
   const vig = t => t.ativa===false ? ['Inativa','can'] : (t.vigAte && t.vigAte < hj) ? ['Vencida','can'] : (t.vigDe && t.vigDe > hj) ? ['Futura','pen'] : ['Vigente','ave'];
-  const ativaT = t => t.ativa!==false && !(t.vigAte && t.vigAte < hj);
-  const dRef = t => f.dref==='vig' ? (t.vigDe||'') : (t.criadoEm||'').slice(0,10);
-  const l = Object.values(S.tabelas).filter(t => (!f.banco || t.banco===f.banco) && (!f.conv || t.convenio===f.conv) && (!f.prom || t.promotora===f.prom) && (!f.oper || t.operacao===f.oper)
-      && (f.st!=='ativas' || ativaT(t)) && (f.st!=='inativas' || !ativaT(t)) && (!f.de || dRef(t) >= f.de) && (!f.ate || (dRef(t) && dRef(t) <= f.ate))
-      && (!f.q || semAc(t.nome).includes(semAc(f.q)) || String(t.codigo||'')===f.q.trim()))
-    .sort((a,b) => (+b.codigo||0) - (+a.codigo||0) || (a.nome||'').localeCompare(b.nome||'','pt-BR'));
+  const l = filtrarTabelas();
   const usadas = {}; propostasArr().forEach(p => { if(p.tabelaId) usadas[p.tabelaId] = (usadas[p.tabelaId]||0)+1; });
   return `
   <div class="head"><div><h1>Tabelas de convênios</h1><p>Cada tabela diz quanto da proposta conta para a meta (multiplicador) e quais recebimentos a empresa tem, com o repasse de cada grupo de vendedores.</p></div>
-    <div class="actions"><button class="btn" data-act="imp-tabelas">Importar</button><button class="btn" data-act="baixar-tela">Baixar Excel</button><button class="btn pri" data-act="nova-tabela">+ Novo</button></div></div>
+    <div class="actions"><button class="btn" data-act="imp-tabelas">Importar</button><button class="btn" data-act="baixar-tela">${rotBaixar(selVal(S.selTab, S.tabelas).length)}</button><button class="btn pri" data-act="nova-tabela">+ Novo</button></div></div>
   <div class="filters">
     <input type="search" id="ft_q" placeholder="Digite o nome" value="${h(f.q)}" aria-label="Buscar tabelas">
     <select id="ft_banco" data-ft="banco" aria-label="Banco">${opts(C.bancos, f.banco, 'Todos os bancos')}</select>
@@ -1263,9 +1269,9 @@ function cTabelas(){
     ${(f.q||f.banco||f.conv||f.prom||f.oper||f.st||f.de||f.ate||f.dref==='vig') ? '<button class="btn sm" data-act="ft-limpar">Limpar filtros</button>' : ''}
     <span class="muted" style="font-size:12.5px;align-self:center">${l.length} de ${Object.keys(S.tabelas).length}</span>
   </div>
-  ${souMaster() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
-  <div class="tablewrap"><table><thead><tr>${souMaster() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
-  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${souMaster() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
+  ${podeSel() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
+  <div class="tablewrap"><table><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
+  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
     <td class="r num">${t.prazoDe||t.prazoAte ? `${t.prazoDe||'—'} → ${t.prazoAte||'—'}` : 'Todos'}</td><td class="num">${fData(t.vigDe)||'…'} → ${t.vigAte ? fData(t.vigAte) : 'Indefinido'}</td>
     <td class="r num">${pc(t.metaPerc||0)}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
    : `<tr><td colspan="${souMaster()?13:12}" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
@@ -1721,7 +1727,7 @@ let toastT; function toast(msg, erro){ const t = $('#toast'); t.textContent = ms
 
 /* ---------- exportar ---------- */
 async function exportar(){
-  const l = filtrarPropostas(); if(!l.length){ toast('Não há propostas no filtro para exportar.', true); return; }
+  const sel = selVal(S.sel, S.propostas); const l = sel.length ? filtrarPropostas().concat(propostasArr()).filter((p, i, a) => S.sel.has(p.id) && a.findIndex(x => x.id===p.id)===i) : filtrarPropostas(); if(!l.length){ toast('Não há propostas no filtro para exportar.', true); return; }
   const cols = ['Código','Data','Nº proposta','Nº contrato','Cliente','CPF','Convênio','Benefício','Banco','Promotora','Operação','Tabela','Valor financiado','Dívida/portado','Valor liberado','Parcela','Prazo','Tabela de comissão','Base do multiplicador','% de meta','Multiplicador','% de comissão','Comissão prevista','Status','Situação','Loja','Vendedor','Observações'];
   const linhasX = l.map(p => { const c = S.clientes[p.clienteId] || {}; return [p.codigo, fDataL(p.data), p.numProposta, p.numContrato, c.nome, fDoc(c.cpf), p.convenio, p.beneficio, p.banco, p.promotora, p.operacao, p.tabela,
     dec(p.valorFinanciado), dec(p.valorDivida), dec(p.valorLiberado), dec(p.valorParcela), p.prazo, p.tabela, BASES[p.baseTipo||'financiado'], dec(p.multiplicador), dec(multiplicado(p)), dec(p.comissaoPerc), dec(comissao(p)), p.status, (CATS[catDe(p.status)]||{}).rot, p.loja, p.vendedor, p.obs]; });
@@ -2421,7 +2427,7 @@ function calcSim(){ const c1 = lerCoef($('#sm_coef1').value), c2 = lerCoef($('#s
 /* seleção em massa */
 S.sel = S.sel || new Set();
 function barraSel(){ const ids = [...S.sel].filter(id => S.propostas[id]); if(!ids.length) return '';
-  return `<div class="selbar"><b>${ids.length} ${plural(ids.length,'selecionada','selecionadas')}</b>
+  return `<div class="selbar"><b>${ids.length} ${plural(ids.length,'selecionada','selecionadas')}</b><button class="btn sm" data-act="exportar">Baixar Excel das selecionadas</button>
     <select id="sel_st" aria-label="Novo status">${opts(cad().status.filter(s => s.podeEscolher!==false).map(s => s.nome), '', 'Mudar status para…')}</select><button class="btn sm" data-act="sel-status">Aplicar status</button>
     <button class="btn sm" data-act="sel-bordero">Novo borderô com as selecionadas</button>
     <button class="btn sm danger ${S.armado==='selx'?'armed':''}" data-act="sel-excluir">${S.armado==='selx' ? `Confirmar exclusão de ${ids.length}` : 'Excluir'}</button>
@@ -2432,8 +2438,9 @@ async function selStatus(){ const novo = $('#sel_st').value; if(!novo){ toast('E
 function barraSelMaster(tipo, visiveis){ const set = tipo==='cli' ? S.selCli : S.selTab; const ids = [...set].filter(id => (tipo==='cli' ? S.clientes : S.tabelas)[id]); if(!ids.length) return '';
   const emUso = ids.filter(id => tipo==='cli' ? propostasArr().some(p => p.clienteId===id) : propostasArr().some(p => p.tabelaId===id)).length;
   const rot = tipo==='cli' ? plural(ids.length,'cliente selecionado','clientes selecionados') : plural(ids.length,'tabela selecionada','tabelas selecionadas');
-  return `<div class="selbar"><b>${ids.length} ${rot}</b>${emUso ? `<span class="muted">${emUso} ${tipo==='cli' ? plural(emUso,'tem proposta e não será excluído','têm propostas e não serão excluídos') : plural(emUso,'é usada em proposta e não será excluída','são usadas em propostas e não serão excluídas')}</span>` : ''}
-    <button class="btn sm danger ${S.armado==='selx-'+tipo?'armed':''}" data-act="selm-excluir" data-t="${tipo}" ${ids.length===emUso?'disabled':''}>${S.armado==='selx-'+tipo ? `Confirmar exclusão de ${ids.length-emUso}` : 'Excluir selecionados'}</button>
+  const m = souMaster();
+  return `<div class="selbar"><b>${ids.length} ${rot}</b><button class="btn sm" data-act="baixar-tela">Baixar Excel dos selecionados</button>${m && emUso ? `<span class="muted">${emUso} ${tipo==='cli' ? plural(emUso,'tem proposta e não será excluído','têm propostas e não serão excluídos') : plural(emUso,'é usada em proposta e não será excluída','são usadas em propostas e não serão excluídas')}</span>` : ''}
+    ${m ? `<button class="btn sm danger ${S.armado==='selx-'+tipo?'armed':''}" data-act="selm-excluir" data-t="${tipo}" ${ids.length===emUso?'disabled':''}>${S.armado==='selx-'+tipo ? `Confirmar exclusão de ${ids.length-emUso}` : 'Excluir selecionados'}</button>` : ''}
     <button class="btn sm" data-act="selm-limpar" data-t="${tipo}">Limpar seleção</button></div>`; }
 async function selmExcluir(tipo){ const cli = tipo==='cli'; const set = cli ? S.selCli : S.selTab; const col = cli ? 'clientes' : 'tabelas';
   const ids = [...set].filter(id => (cli ? S.clientes : S.tabelas)[id] && !propostasArr().some(p => cli ? p.clienteId===id : p.tabelaId===id));
@@ -2511,20 +2518,21 @@ async function baixarPlanilha(nomeBase, abas){ // abas: [{nome, linhas:[[...]]}]
     return salvarArquivo(`${nomeBase}-${hoje()}.csv`, new Blob([csv], {type:'text/csv;charset=utf-8'})); } }
 function tabelaParaLinhas(tb){ const ths = [...tb.tHead.rows[0].cells]; const usar = ths.map((th, j) => !th.classList.contains('ck') && (th.textContent.replace(/[▲▼]/g,'').trim() || th.getAttribute('aria-label')) && !/^(ações|remover)$/i.test(th.getAttribute('aria-label')||''));
   const cab = ths.map(th => (th.getAttribute('aria-label') || th.textContent).replace(/[▲▼]/g,'').trim()).filter((_, j) => usar[j]);
-  const rows = [...tb.tBodies].flatMap(b => [...b.rows]).filter(r => !r.querySelector('td.empty')).map(r => [...r.cells].filter((_, j) => usar[j]).map(td => { const t = td.innerText.replace(/\s*\n\s*/g,' · ').trim(); const n = numBR(t); return n!==null && !/^\d{2}\/\d{2}/.test(t) ? n : t; }));
-  const pe = tb.tFoot ? [...tb.tFoot.rows].map(r => [...r.cells].filter((_, j) => usar[j]).map(td => { const t = td.innerText.trim(); const n = numBR(t); return n!==null ? n : t; })) : [];
+  const todas = [...tb.tBodies].flatMap(b => [...b.rows]).filter(r => !r.querySelector('td.empty')); const marc = todas.filter(r => r.querySelector('td.ck input[type=checkbox]:checked'));
+  const rows = (marc.length ? marc : todas).map(r => [...r.cells].filter((_, j) => usar[j]).map(td => { const t = td.innerText.replace(/\s*\n\s*/g,' · ').trim(); const n = numBR(t); return n!==null && !/^\d{2}\/\d{2}/.test(t) ? n : t; }));
+  const pe = tb.tFoot && !marc.length ? [...tb.tFoot.rows].map(r => [...r.cells].filter((_, j) => usar[j]).map(td => { const t = td.innerText.trim(); const n = numBR(t); return n!==null ? n : t; })) : [];
   return [cab, ...rows, ...pe]; }
 async function baixarTela(){ if(rota==='propostas') return exportar(); if(rota==='clientes') return exportarClientes(); if(rota==='comissao' && (S.com||'tabelas')==='tabelas') return exportarTabelas();
   const tbs = [...document.querySelectorAll('#main table')].filter(t => t.tHead && t.tBodies.length && !t.closest('.cal'));
   if(!tbs.length){ toast('Esta tela não tem lista para baixar.', true); return; }
   const titulos = tbs.map((t, i) => { const p = t.closest('.panel'); const h2 = p && p.querySelector('header h2'); return (h2 && h2.textContent.trim()) || ($('#main h1') ? $('#main h1').textContent.trim() : 'Lista') + (tbs.length>1 ? ' ' + (i+1) : ''); });
   await baixarPlanilha(rota, tbs.map((t, i) => ({nome:titulos[i], linhas:tabelaParaLinhas(t)}))); }
-async function exportarClientes(){ const l = filtrarClientes(); if(!l.length){ toast('Não há clientes no filtro para baixar.', true); return; }
+async function exportarClientes(){ const sel = selVal(S.selCli, S.clientes); const l = sel.length ? sel.map(id => S.clientes[id]).sort((a,b) => (a.nome||'').localeCompare(b.nome||'','pt-BR')) : filtrarClientes(); if(!l.length){ toast('Não há clientes no filtro para baixar.', true); return; }
   const cab = ['Nome','CPF/CNPJ','RG','Órgão RG','UF RG','Nascimento','Idade','Sexo','Estado civil','Nome da mãe','Nome do pai','Convênio','Telefone 1','Telefone 2','Telefone 3','E-mail','CEP','Endereço','Número','Complemento','Bairro','Cidade','UF','Benefícios','Origem','Lista negra','Falecido','Cadastrado em'];
   const linhas = l.map(c => { const t = contatosDe(c).map(x => fFone(x.numero)); return [c.nome, fDoc(c.cpf), c.rg, c.rgOrgao, c.rgUF, fDataL(c.nascimento), idade(c.nascimento) ?? '', c.sexo, c.estadoCivil, c.nomeMae, c.nomePai, c.convenio, t[0]||'', t[1]||'', t[2]||'', c.email, c.cep, c.logradouro || c.endereco, c.numero, c.complemento, c.bairro, c.cidade, c.uf,
     (c.beneficios||[]).map(b => [b.convenio, b.numero, b.especie].filter(Boolean).join(' ')).join(' | '), c.origem, c.listaNegra ? 'Sim' : '', c.falecido ? 'Sim' : '', fDataHoraL(c.criadoEm)]; });
   await baixarPlanilha('clientes', [{nome:'Clientes', linhas:[cab, ...linhas]}]); }
-async function exportarTabelas(){ const l = Object.values(S.tabelas).sort((a,b) => (+b.codigo||0) - (+a.codigo||0)); if(!l.length){ toast('Não há tabelas para baixar.', true); return; }
+async function exportarTabelas(){ const sel = selVal(S.selTab, S.tabelas); const l = sel.length ? sel.map(id => S.tabelas[id]).sort((a,b) => (+b.codigo||0) - (+a.codigo||0)) : filtrarTabelas(); if(!l.length){ toast('Não há tabelas no filtro para baixar.', true); return; }
   const cab = ['id','nome','banco','promotora','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia','fim_vigencia','multiplicador','valor_base_multiplicador','nome_recebimento','valor_fixo_recebimento','percentual_recebimento','valor_base_recebimento','situacao'];
   const linhas = []; l.forEach(t => { const rs = recebDe(t); (rs.length ? rs : [{}]).forEach(r => linhas.push([t.codigo, t.nome, t.banco, t.promotora, t.convenio, t.operacao, t.prazoDe||'', t.prazoAte||'', fDataL(t.vigDe), fDataL(t.vigAte), +t.metaPerc||0, t.base||'financiado', r.nome||'', +r.fixo||0, +r.perc||0, r.base||'', t.ativa===false || (t.vigAte && t.vigAte < hoje()) ? 'Inativa' : 'Ativa'])); });
   await baixarPlanilha('tabelas-de-convenio', [{nome:'Tabelas', linhas:[cab, ...linhas]}]); }
