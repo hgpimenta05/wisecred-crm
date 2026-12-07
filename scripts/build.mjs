@@ -13,6 +13,9 @@ const html = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#0C2026">
+<link rel="icon" type="image/png" href="marca/simbolo.png">
+<link rel="apple-touch-icon" href="marca/simbolo.png">
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
 </head>
