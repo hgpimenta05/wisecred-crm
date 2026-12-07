@@ -130,6 +130,7 @@ const lancDe = id => Object.values((window.S && window.S.lancamentos) || {}).fin
 /* ---------- emitir ---------- */
 function tomadoresConhecidos(){
   const m = new Map();
+  (((NF.cfg||{}).dados||{}).tomadores||[]).forEach(t => { if(so(t.doc)) m.set(so(t.doc), t); });
   NF.notas.forEach(n => { const t = (n.pedido||{}).tomador; if(t && so(t.doc) && !m.has(so(t.doc))) m.set(so(t.doc), t); });
   Object.values((window.S && window.S.clientes) || {}).forEach(c => { const d = so(c.cpf); if(d && !m.has(d)) m.set(d, { doc:d, nome:c.nome, email:c.email||'' }); });
   return [...m.values()];
@@ -265,7 +266,7 @@ function formConfig(){
 }
 async function salvarConfig(f){
   const fd = new FormData(f); const g = k => String(fd.get(k) ?? '').trim();
-  const dados = { cnpj: so(g('cnpj')), razao: g('razao'), im: g('im'), cep: so(g('cep')), cMun: so(g('cMun')), municipio: g('municipio'), fone: so(g('fone')), email: g('email'),
+  const dados = { ...(((NF.cfg||{}).dados)||{}), cnpj: so(g('cnpj')), razao: g('razao'), im: g('im'), cep: so(g('cep')), cMun: so(g('cMun')), municipio: g('municipio'), fone: so(g('fone')), email: g('email'),
     opSimpNac: g('opSimpNac'), regApTribSN: g('regApTribSN'), regEspTrib: g('regEspTrib'), pTotTribSN: g('pTotTribSN').replace(',', '.'),
     cTribNac: so(g('cTribNac')), cTribMun: so(g('cTribMun')), cNBS: so(g('cNBS')), pAliq: g('pAliq').replace(',', '.'), tpRetISSQN: g('tpRetISSQN'), descricaoPadrao: g('descricaoPadrao') };
   if(dados.cnpj && ![11,14].includes(dados.cnpj.length)){ aviso('CNPJ inválido.', true); return; }

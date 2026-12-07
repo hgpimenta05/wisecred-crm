@@ -87,12 +87,19 @@ revoke insert, update, delete on public.nfse_config from anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- 3. Chave do servidor. Aqui fica só o hash SHA-256; a chave mesmo está
---    na variável NFSE_SERVIDOR_CHAVE do Vercel.
+--    na variável NFSE_SERVIDOR_CHAVE do Vercel (gerada por seed/nfse-chave-servidor.sql).
 -- ---------------------------------------------------------------------
+create table if not exists public.nfse_servidor (
+  id   int primary key default 1 check (id = 1),
+  hash text not null,
+  criado_em timestamptz not null default now()
+);
+alter table public.nfse_servidor enable row level security;  -- sem políticas: ninguém lê pela API
+revoke all on public.nfse_servidor from anon, authenticated;
+
 create or replace function public.nfse_servidor_ok(p_chave text) returns boolean
-language sql immutable set search_path = public, extensions as $$
-  select coalesce(encode(digest(p_chave, 'sha256'), 'hex')
-         = '11d4c47f47b8b3aa0d745e7e037b7c812ec8609b8486c1ef6e43bbbd86e97734', false)
+language sql stable security definer set search_path = public, extensions as $$
+  select coalesce((select hash from public.nfse_servidor where id = 1) = encode(digest(coalesce(p_chave,''), 'sha256'), 'hex'), false)
 $$;
 revoke execute on function public.nfse_servidor_ok(text) from public, anon;
 

@@ -47,7 +47,7 @@ Financeiro › Notas fiscais emite NFS-e pelo padrão nacional (Emissor Nacional
 
 - Banco: `supabase/migrations/20261207000013_nfse.sql` (tabelas `nfse_config` e `nfse_notas`; certificado e senha no Vault).
 - Servidor: `api/nfse.js` (função Node.js do Vercel, região `gru1`) + `lib/nfse/`. Roda em Node porque o servidor do governo pede o certificado de cliente por renegociação TLS, que o Deno das Edge Functions não suporta.
-- Variável no Vercel: `NFSE_SERVIDOR_CHAVE` (a migração guarda só o hash SHA-256 dela). Também usa `SUPABASE_URL` e `SUPABASE_ANON_KEY`.
+- Variável no Vercel: `NFSE_SERVIDOR_CHAVE`, gerada por `supabase/seed/nfse-chave-servidor.sql` (o banco guarda só o hash SHA-256 dela). Também usa `SUPABASE_URL` e `SUPABASE_ANON_KEY`.
 - Homologação (produção restrita) é o padrão. Produção só depois que o master libera em Configuração e confirma em cada nota.
 
 ## Desenvolvimento
