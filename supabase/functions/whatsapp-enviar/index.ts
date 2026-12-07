@@ -6,6 +6,9 @@
 //   modelo:         { conversa_id, template: { nome, idioma, variaveis: [] } }
 //   nova conversa:  { conta_id, telefone, cliente_id?, template: {...} }
 //   arquivo:        { conversa_id, midia: { caminho, mime, nome }, texto? (legenda) }
+//   reação:         { conversa_id, reacao: { wamid, emoji } }            (emoji vazio tira a reação)
+//   contato:        { conversa_id, contato: { nome, telefone } }
+//   botões:         { conversa_id, texto, botoes: ["Sim","Não"] }         (até 3 botões; 4 a 10 vira lista)
 // As regras (permissão do grupo, janela de 24h, opt-out, empresa) ficam no banco,
 // em wa_preparar_envio. Aqui só se fala com a Meta.
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -32,6 +35,7 @@ Deno.serve(async (req) => {
   let b: Record<string, any>;
   try { b = await req.json(); } catch { return resp({ erro: "Dados inválidos" }, 400); }
   if (b.midia) return enviarMidia(usuario, b);
+  if (b.reacao || b.contato || b.botoes) return enviarEspecial(usuario, b);
   const tipo = b.template ? "template" : "text";
 
   const { data: prep, error: e1 } = await usuario.rpc("wa_preparar_envio", {
@@ -91,6 +95,50 @@ async function enviarMidia(usuario: any, b: Record<string, any>) {
   const erro = r.ok && wamid ? null : (j?.error ?? { message: `HTTP ${r.status}` });
   if (erro) return falhar(erro);
   await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: wamid, p_erro: null });
+  return resp({ ok: true, mensagem_id: prep.mensagem_id, conversa_id: prep.conversa_id, wamid });
+}
+
+// Reação, cartão de contato e mensagem com botões (dentro da janela de 24h)
+async function enviarEspecial(usuario: any, b: Record<string, any>) {
+  let tipo: string, texto: string, dados: unknown = null, respondeA: string | null = null, corpo: Record<string, unknown>;
+  if (b.reacao) {
+    tipo = "reaction"; texto = String(b.reacao.emoji ?? ""); respondeA = String(b.reacao.wamid ?? "");
+    if (!respondeA) return resp({ erro: "Mensagem sem identificação na Meta." }, 400);
+    corpo = { type: "reaction", reaction: { message_id: respondeA, emoji: texto } };
+  } else if (b.contato) {
+    const nome = String(b.contato.nome ?? "").trim(); let fone = String(b.contato.telefone ?? "").replace(/\D/g, "");
+    if (fone.length === 10 || fone.length === 11) fone = "55" + fone;
+    if (!nome || fone.length < 12) return resp({ erro: "Informe nome e telefone do contato." }, 400);
+    tipo = "contacts"; texto = `👤 ${nome}`;
+    const c = { name: { formatted_name: nome, first_name: nome.split(" ")[0] }, phones: [{ phone: "+" + fone, wa_id: fone, type: "CELL" }] };
+    dados = { contatos: [c] }; corpo = { type: "contacts", contacts: [c] };
+  } else {
+    const botoes = (b.botoes as string[]).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
+    texto = String(b.texto ?? "").trim();
+    if (!texto || !botoes.length) return resp({ erro: "Escreva o texto e pelo menos um botão." }, 400);
+    tipo = "interactive"; dados = { botoes };
+    corpo = { type: "interactive", interactive: botoes.length <= 3
+      ? { type: "button", body: { text: texto }, action: { buttons: botoes.map((t, i) => ({ type: "reply", reply: { id: `b${i + 1}`, title: t.slice(0, 20) } })) } }
+      : { type: "list", body: { text: texto }, action: { button: "Ver opções", sections: [{ title: "Opções", rows: botoes.map((t, i) => ({ id: `l${i + 1}`, title: t.slice(0, 24) })) }] } } };
+  }
+  const { data: prep, error: e1 } = await usuario.rpc("wa_preparar_especial", {
+    p_conversa: b.conversa_id ?? null, p_tipo: tipo, p_texto: texto, p_dados: dados, p_responde_a: respondeA,
+  });
+  if (e1) return resp({ erro: e1.message }, 400);
+  const tk = (await admin.rpc("wa_token", { p_phone_number_id: prep.phone_number_id })).data ?? Deno.env.get("WHATSAPP_TOKEN");
+  if (!tk) {
+    await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: null, p_erro: { message: "Token não configurado" } });
+    return resp({ erro: "O token do WhatsApp desta empresa não foi configurado." }, 500);
+  }
+  const r = await fetch(`${GRAPH}/${prep.phone_number_id}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: prep.para, ...corpo }),
+  });
+  const j = await r.json().catch(() => ({}));
+  const wamid = j?.messages?.[0]?.id ?? null;
+  const erro = r.ok && wamid ? null : (j?.error ?? { message: `HTTP ${r.status}` });
+  await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: wamid, p_erro: erro });
+  if (erro) return resp({ erro: traduzErro(erro), detalhe: erro, mensagem_id: prep.mensagem_id }, 502);
   return resp({ ok: true, mensagem_id: prep.mensagem_id, conversa_id: prep.conversa_id, wamid });
 }
 
