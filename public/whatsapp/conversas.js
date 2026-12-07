@@ -589,7 +589,7 @@ function aplicarSug(i){
 const podeEquipe = () => !!(window.pode && window.pode('atendimento','editar'));
 function telaCad(){
   const ed = podeEquipe(); const dis = ed ? '' : ' disabled';
-  const linhaEt = e => `<div class="wa-et" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#2747b8')}" aria-label="Cor"${dis}>
+  const linhaEt = e => `<div class="wa-et" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#0B7F66')}" aria-label="Cor"${dis}>
     <input name="nome" value="${esc(e.nome||'')}" placeholder="Nome da etiqueta" maxlength="40"${dis}>
     ${ed ? `<button class="btn${e.id?'':' pri'}" data-act="wa-et-salvar">${e.id ? 'Salvar' : 'Adicionar'}</button>${e.id ? `<button class="btn" data-act="wa-et-apagar">Apagar</button>` : ''}` : ''}</div>`;
   const meu = r => r.dono && r.dono === eu();
@@ -617,7 +617,7 @@ function telaCad(){
       ${linhaRp({})}${WA.respostas.map(linhaRp).join('')}</div>
   </div>`;
 }
-const linhaEtapa = (e, i, ed) => { const dis = ed ? '' : ' disabled'; return `<div class="wa-et wa-etapa" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#2747b8')}" aria-label="Cor"${dis}>
+const linhaEtapa = (e, i, ed) => { const dis = ed ? '' : ' disabled'; return `<div class="wa-et wa-etapa" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#0B7F66')}" aria-label="Cor"${dis}>
   <input name="nome" value="${esc(e.nome||'')}" placeholder="Nome da etapa" maxlength="40"${dis}>
   <select name="tipo" aria-label="Resultado"${dis}>${[['aberto','Em andamento'],['ganho','Ganho'],['perdido','Perdido']].map(([k,t]) => `<option value="${k}"${(e.tipo||'aberto')===k?' selected':''}>${t}</option>`).join('')}</select>
   ${ed ? `${e.id ? `<span class="ord"><button class="btn" data-act="wa-fe-mover" data-d="-1" aria-label="Subir"${i===0?' disabled':''}>↑</button><button class="btn" data-act="wa-fe-mover" data-d="1" aria-label="Descer"${i===WA.etapas.length-1?' disabled':''}>↓</button></span>` : '<span></span>'}
@@ -716,7 +716,7 @@ function foneCliente(c){
   const t = cs.find(t => /whats/i.test(t.tipo||'')) || cs.find(t => { const x = d(t); return x.length === 11 && x[2] === '9'; }) || cs[0];
   return t ? d(t) : '';
 }
-const ST_DISP = { enviando:['Enviando','#1a9e55'], pausado:['Pausado','#b7791f'], concluido:['Concluído','#2747b8'], cancelado:['Cancelado','#6b7280'] };
+const ST_DISP = { enviando:['Enviando','#1a9e55'], pausado:['Pausado','#b7791f'], concluido:['Concluído','#0B7F66'], cancelado:['Cancelado','#6b7280'] };
 const ST_MOD = { APPROVED:['Aprovado','#1a9e55'], PENDING:['Em análise','#b7791f'], REJECTED:['Recusado','#b8322b'], PAUSED:['Pausado','#b7791f'], DISABLED:['Desativado','#6b7280'] };
 const chipSt = ([t, cor]) => `<span class="wa-chip" style="--c:${cor}">${t}</span>`;
 
