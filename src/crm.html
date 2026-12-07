@@ -336,7 +336,7 @@ html.estreito main{width:100%;max-width:1280px;justify-self:center}
 .stbtn{background:none;border:0;padding:0;cursor:pointer;border-radius:4px}.stbtn:hover .badge{filter:brightness(.92);box-shadow:0 0 0 2px var(--accent-soft)}.stbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge{display:inline-block;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:700;letter-spacing:.03em;color:#fff;white-space:nowrap;text-shadow:0 0 1px rgba(0,0,0,.25)}
 .topbar{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:-4px 0 4px}
-.gbusca{position:relative;flex:1;max-width:420px}.gbusca input{width:100%}
+.gbusca{position:relative;flex:1;max-width:420px}.tbl{display:flex;align-items:center;gap:6px;flex:1;min-width:0}.wabtn{display:inline-flex;padding:4px;border-radius:50%}.wabtn svg{width:28px;height:28px;stroke:none!important}.wabtn .wab{fill:#25D366}.wabtn .waf{fill:#fff}.wabtn.on{box-shadow:0 0 0 2px #25D366}.col header[draggable]{cursor:grab}.gbusca input{width:100%}
 .gres{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:30;overflow:hidden}
 .gres button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:transparent;padding:8px 10px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;text-align:left}.gres button:hover,.gres button:focus{background:var(--surface-2)}
 .tbicons{display:flex;gap:4px;align-items:center}.tbicons .iconbtn{display:inline-flex;position:relative;padding:6px}.tbicons svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -372,10 +372,9 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#comissao" data-r="comissao"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span>Comissionamento</span></a>
       <a href="#financeiro" data-r="financeiro"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Financeiro</span></a>
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
-      <a href="#conversas" data-r="conversas" hidden><svg viewBox="0 0 24 24"><path d="M4 19l1.3-3.9A8 8 0 1 1 8.9 18.7z"/><path d="M9 10h6M9 13h4"/></svg><span>Conversas</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão de teste 0.9.4</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.5</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -468,7 +467,7 @@ const DIAS_PARADA = 5;
 const S = { bonus:{}, campanhas:{}, atendimentos:{}, lancamentos:{}, usuarios:{}, comunicados:{}, sub:{}, f:{ usu:{q:''}, at:{camp:''}, imp:{conv:'',uf:'',idDe:'',idAte:'',semProp:false}, atr:{nivel:'por',status:'',camp:'',de:'',ate:''},
   de:{nivel:'vendedor',met:'financiado',cat:'validas',de:hoje().slice(0,8)+'01',ate:'',vend:'',loja:'',banco:'',conv:'',oper:'',prom:''}, rk:{nivel:'vendedor',met:'financiado',cat:'validas',de:hoje().slice(0,8)+'01',ate:'',vend:'',loja:'',banco:'',conv:'',oper:'',prom:''},
   vd:{mes:'',met:'financiado',vend:'',loja:''}, bon:{tipo:'',vend:'',cat:'',de:'',ate:''}, ep:{nivel:'vendedor',de:hoje().slice(0,8)+'01',ate:'',sel:''}, org:{mes:''}, fin:{tipo:'',sit:'',conta:'',met:'',cat:'',loja:'',de:'',ate:''}, ext:{conta:'',de:'',ate:''} }, clientes:{}, propostas:{}, borderos:{}, metas:{}, materiais:{}, tabelas:{}, documentos:{}, pastaAberta:{}, ft:{q:'',banco:'',conv:'',prom:'',oper:'',st:'',dref:'cad',de:'',ate:''}, cadDoc:null, adm:'bancos', mesMeta:hoje().slice(0,7), imp:null, modo:'carregando', aviso:'', meId:null, meNome:'', nomes:{}, pedidos:new Set(),
-  periodo:'30d', fp:{q:'',status:'',banco:'',vend:'',de:'',ate:'',loja:'',prom:'',conv:'',oper:'',dref:'data',doc:'',averb:'',comis:'',bord:'',alerta:'',part:'',cli:''}, qCli:'', fc:{idDe:'',idAte:'',aniv:'',conv:''}, com:'tabelas', rep:{de:'',ate:'',cat:'paga'}, est:{banco:'',vend:''}, drawer:null, armado:null };
+  periodo:'30d', fp:{q:'',status:'',banco:'',vend:'',de:'',ate:'',loja:'',prom:'',conv:'',oper:'',dref:'data',doc:'',averb:'',comis:'',bord:'',alerta:'',part:'',cli:''}, qCli:'', fc:{idDe:'',idAte:'',aniv:'',conv:''}, com:'tabelas', rep:{de:'',ate:'',cat:'paga'}, est:{banco:'',vend:''}, selCli:new Set(), selTab:new Set(), drawer:null, armado:null };
 const cad = () => { const c = S.cadDoc || {}; const o = {}; for(const k in CAD_PADRAO){ const p = CAD_PADRAO[k]; o[k] = Array.isArray(p) ? (Array.isArray(c[k]) ? c[k] : p) : (c[k] && typeof c[k]==='object' && !Array.isArray(c[k]) ? c[k] : p); } return o; };
 const catDe = st => (cad().status.find(x => x.nome===st) || {cat:'andamento'}).cat;
 const pillStatus = st => { const c=CATS[catDe(st)] || CATS.andamento; const cor = ((cad().status.find(x => x.nome===st)||{}).cor)||''; return `<span class="pill c-${c.cls}">${/^#[0-9a-f]{6}$/i.test(cor) ? `<i class="stdot" style="background:${cor}"></i>` : ''}${h(st)}</span>`; };
@@ -499,6 +498,7 @@ function msgErro(e){ const c = e && e.code;
   if(c==='revoked' || c==='not_granted') return 'O acesso ao banco de dados foi encerrado nesta página. Reabra o sistema.';
   return 'Falha ao salvar. Tente de novo em alguns segundos.'; }
 async function gravar(col,id,data){
+  if(col==='propostas' && data) data = Object.assign({}, data, {atualizadoEm:new Date().toISOString()});
   if(col==='clientes' && data && !data.criadoPorLogin && S.meLogin) data = Object.assign({}, data, {criadoPorLogin:S.meLogin});
   aplicar(col,id,data); render(); redesenharDrawer();
   if(S.modo==='db'){ try { const ref = db.doc(col+'/'+id); if(data) await ref.set(data); else await ref.delete(); } catch(e){ toast(msgErro(e),true); throw e; } }
@@ -620,7 +620,7 @@ const ACT_PERM = {
   'novo-cliente':['clientes','criar'], 'editar-cliente':['clientes','editar'], 'escolher-arquivo':['clientes','editar'], 'excluir-cliente':['clientes','excluir'], 'excluir-doc':['clientes','excluir'],
   'nova-proposta':['propostas','criar'], 'duplicar-proposta':['propostas','criar'], 'editar-proposta':['propostas','editar'], 'status-prop':['propostas','editar'], 'mudar-status-menu':['propostas','editar'],
   'sel-status':['propostas','editar'], 'salvar-datas':['propostas','editar'], 'avaliar':['propostas','editar'], 'salvar-aval':['propostas','editar'],
-  'excluir-proposta':['propostas','excluir'], 'excluir-proposta-menu':['propostas','excluir'], 'sel-excluir':['propostas','excluir'], 'apagar-exemplos':['master'],
+  'excluir-proposta':['propostas','excluir'], 'excluir-proposta-menu':['propostas','excluir'], 'sel-excluir':['propostas','excluir'], 'apagar-exemplos':['master'], 'selm-excluir':['master'],
   'nova-tabela':['comissao','criar'], 'copiar-tabela':['comissao','criar'], 'atualizar-tabela':['comissao','criar'], 'imp-tabelas':['comissao','criar'], 'novo-bordero':['comissao','criar'], 'sel-bordero':['comissao','criar'], 'novo-bonus':['comissao','criar'], 'cx-add':['comissao','criar'],
   'editar-tabela':['comissao','editar'], 'editar-bordero':['comissao','editar'], 'editar-bonus':['comissao','editar'], 'cx-del':['comissao','editar'],
   'excluir-tabela':['comissao','excluir'], 'excluir-bordero':['comissao','excluir'], 'excluir-bonus':['comissao','excluir'],
@@ -732,10 +732,11 @@ function vClientes(){
     <select data-fc="conv" aria-label="Produto">${opts(cad().convenios, f.conv, 'Todos os produtos')}</select>
     ${filtrado ? '<button class="btn sm" data-act="limpar-fc">Limpar filtros</button>' : ''}
   </div>
-  <div class="tablewrap"><table><thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>RG/I.E</th><th>Nascimento/abertura</th><th class="r">Idade</th><th>Cidade/UF</th><th>Telefones</th><th>Docs</th></tr></thead><tbody>
+  ${souMaster() ? barraSelMaster('cli', lista.map(c => c.id)) : ''}
+  <div class="tablewrap"><table><thead><tr>${souMaster() ? `<th class="ck"><input type="checkbox" id="selCliTodos" aria-label="Selecionar todos" ${lista.length && lista.every(c => S.selCli.has(c.id)) ? 'checked' : ''}></th>` : ''}<th>Nome</th><th>CPF/CNPJ</th><th>RG/I.E</th><th>Nascimento/abertura</th><th class="r">Idade</th><th>Cidade/UF</th><th>Telefones</th><th>Docs</th></tr></thead><tbody>
   ${lista.length ? lista.map(c => { const x = idade(c.nascimento); const fs = contatosDe(c).map(t => fFone(t.numero)).filter(Boolean);
-    return `<tr class="click" data-act="ver-cliente" data-id="${h(c.id)}"><td><b>${h(c.nome)}</b> ${flagsCliente(c)}</td><td class="mono">${h(fDoc(c.cpf))}</td><td class="mono">${h(c.rg)}</td><td class="num">${fData(c.nascimento)}</td><td class="r num">${x==null?'':x+' anos'}</td><td>${h([c.cidade,c.uf].filter(Boolean).join('/'))}</td><td class="mono" style="font-size:12.5px">${fs.map(h).join(' · ')}</td><td style="width:44px">${btnPasta(c.id)}</td></tr>`; }).join('')
-   : `<tr><td colspan="8" class="empty">${S.qCli||filtrado ? 'Nenhum cliente encontrado para esse filtro.' : 'Nenhum cliente ainda. Use “Novo” para cadastrar o primeiro.'}</td></tr>`}
+    return `<tr class="click" data-act="ver-cliente" data-id="${h(c.id)}">${souMaster() ? `<td class="ck"><input type="checkbox" class="selc" data-id="${h(c.id)}" aria-label="Selecionar" ${S.selCli.has(c.id)?'checked':''}></td>` : ''}<td><b>${h(c.nome)}</b> ${flagsCliente(c)}</td><td class="mono">${h(fDoc(c.cpf))}</td><td class="mono">${h(c.rg)}</td><td class="num">${fData(c.nascimento)}</td><td class="r num">${x==null?'':x+' anos'}</td><td>${h([c.cidade,c.uf].filter(Boolean).join('/'))}</td><td class="mono" style="font-size:12.5px">${fs.map(h).join(' · ')}</td><td style="width:44px">${btnPasta(c.id)}</td></tr>`; }).join('')
+   : `<tr><td colspan="${souMaster()?9:8}" class="empty">${S.qCli||filtrado ? 'Nenhum cliente encontrado para esse filtro.' : 'Nenhum cliente ainda. Use “Novo” para cadastrar o primeiro.'}</td></tr>`}
   </tbody></table></div>`;
 }
 function verCliente(id){
@@ -885,7 +886,9 @@ function filtrarPropostas(){ const f = S.fp; const q = semAc(f.q.trim()); const 
     if(f.comis==='sim' && !comRec(p)) return false; if(f.comis==='nao' && comRec(p)) return false; if(f.bord && (f.bord==='com') !== emBordero(p.id)) return false; if(f.alerta && !stDe(p.status).alerta) return false;
     if(q){ const c = S.clientes[p.clienteId] || {}; const alvo = semAc([(c.nome||''), p.numProposta||'', p.numContrato||'', String(p.codigo||'')].join(' '));
       if(!alvo.includes(q) && !(qd && dig(c.cpf).includes(qd))) return false; }
-    return true; }).sort((a,b) => (b.data||'').localeCompare(a.data||'') || (b.codigo||0)-(a.codigo||0)); }
+    return true; }).sort((a,b) => ultMud(b).localeCompare(ultMud(a)) || (b.codigo||0)-(a.codigo||0)); }
+/* v0.9.5: por padrão, a proposta mexida por último (qualquer campo ou status) fica em cima */
+const ultMud = p => [p.atualizadoEm, p.statusEm, p.criadoEm, p.data].filter(Boolean).sort().pop() || '';
 function vPropostas(){
   const l = filtrarPropostas(); const validas = l.filter(p => !foraSoma(p));
   const fin = validas.reduce((a,p)=>a+(+p.valorFinanciado||0),0); const C = cad(); const f = S.fp;
@@ -1246,11 +1249,12 @@ function cTabelas(){
     ${(f.q||f.banco||f.conv||f.prom||f.oper||f.st||f.de||f.ate||f.dref==='vig') ? '<button class="btn sm" data-act="ft-limpar">Limpar filtros</button>' : ''}
     <span class="muted" style="font-size:12.5px;align-self:center">${l.length} de ${Object.keys(S.tabelas).length}</span>
   </div>
-  <div class="tablewrap"><table><thead><tr><th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
-  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}"><td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
+  ${souMaster() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
+  <div class="tablewrap"><table><thead><tr>${souMaster() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
+  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${souMaster() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
     <td class="r num">${t.prazoDe||t.prazoAte ? `${t.prazoDe||'—'} → ${t.prazoAte||'—'}` : 'Todos'}</td><td class="num">${fData(t.vigDe)||'…'} → ${t.vigAte ? fData(t.vigAte) : 'Indefinido'}</td>
     <td class="r num">${pc(t.metaPerc||0)}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
-   : `<tr><td colspan="12" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
+   : `<tr><td colspan="${souMaster()?13:12}" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
   </tbody></table></div>`;
 }
 function cGrupos(){ const C = cad();
@@ -1437,22 +1441,40 @@ async function baixarArquivo(url, nome, dados){ let dl = null; try { dl = window
 function ordEsteira(a, b){ const e = S.est; const d = e.dir||1; const o = e.ord||'tempo'; let r;
   if(o==='valor') r = (+a.valorFinanciado||0) - (+b.valorFinanciado||0); else if(o==='cliente') r = nomeCliente(a.clienteId).localeCompare(nomeCliente(b.clienteId),'pt-BR'); else if(o==='data') r = (a.criadoEm||'').localeCompare(b.criadoEm||''); else r = (b.statusEm||'').localeCompare(a.statusEm||'');
   return r * d; }
+/* v0.9.5: ordem e status ocultos da esteira (guardados neste navegador) */
+const EST_KEY = 'crm-esteira-v1';
+function estCfg(){ let c = {}; try { c = JSON.parse(localStorage.getItem(EST_KEY)||'{}') || {}; } catch(e){}
+  const nomes = cad().status.map(s => s.nome); const ordem = (Array.isArray(c.ordem) ? c.ordem : []).filter(n => nomes.includes(n));
+  nomes.forEach((n, i) => { if(ordem.includes(n)) return; const ant = nomes.slice(0, i).reverse().find(x => ordem.includes(x)); ordem.splice(ant ? ordem.indexOf(ant)+1 : 0, 0, n); });
+  return {ordem, ocultos:(Array.isArray(c.ocultos) ? c.ocultos : []).filter(n => nomes.includes(n))}; }
+function estSalvar(c){ try { localStorage.setItem(EST_KEY, JSON.stringify(c)); } catch(e){} render(); }
+function estMover(n, d, alvo){ const c = estCfg(); const o = c.ordem;
+  if(alvo==null){ const vis = o.filter(x => !c.ocultos.includes(x)); const vi = vis.indexOf(n); alvo = vis[vi + (d>0 ? 1 : -1)]; if(alvo==null) return; }
+  const i = o.indexOf(n); if(i<0 || alvo===n) return; o.splice(i, 1); const j = o.indexOf(alvo); o.splice(j<0 ? i : (d>0 ? j+1 : j), 0, n); estSalvar(c); }
+function painelEsteira(ps){ const c = estCfg(); const C = cad(); const vis = c.ordem.filter(n => !c.ocultos.includes(n));
+  return `<div class="colpanel"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13.5px">Colunas da esteira</b><span class="muted" style="font-size:12.5px">Desmarque os status que não usa e use as setas (ou arraste o título da coluna) para mudar a ordem. Fica guardado neste navegador.</span>
+    <span style="display:flex;gap:6px"><button class="btn sm" data-act="es-todos">Mostrar todos</button><button class="btn sm" data-act="es-padrao">Ordem padrão</button><button class="btn sm" data-act="es-painel">Fechar</button></span></div>
+  <div class="colgrid">${c.ordem.map(n => { const on = !c.ocultos.includes(n); const i = vis.indexOf(n); const q = ps.filter(p => p.status===n).length;
+    return `<div class="colitem"><label><input type="checkbox" data-esto="${h(n)}" ${on?'checked':''}> ${h(n)}${q ? ` <small class="muted num">(${q})</small>` : ''}</label>${on ? `<button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="-1" aria-label="Mover ${h(n)} para a esquerda" ${i===0?'disabled':''}>←</button><button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="1" aria-label="Mover ${h(n)} para a direita" ${i===vis.length-1?'disabled':''}>→</button>` : ''}</div>`; }).join('')}</div></div>`; }
 function vEsteira(){
-  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -30);
+  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -30); const ec = estCfg();
+  const stCols = ec.ordem.filter(n => !ec.ocultos.includes(n)).map(n => C.status.find(s => s.nome===n)).filter(Boolean);
   const ps = propostasArr().filter(p => (!e.banco || p.banco===e.banco) && (!e.vend || p.vendedor===e.vend))
     .filter(p => ['andamento','pendente'].includes(catDe(p.status)) || (p.statusEm||'').slice(0,10) >= lim);
   return `
   <div class="head"><div><h1>Esteira de propostas</h1><p>Arraste o cartão para outra coluna para mudar o status (no celular, segure o cartão antes de arrastar). Clique para abrir a proposta. Finalizadas mostram só os últimos 30 dias.</p></div>
-    <div class="actions"><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
+    <div class="actions"><button class="btn${S.estPainel?' on':''}" data-act="es-painel">Colunas</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
+  ${S.estPainel ? painelEsteira(ps) : ''}
+  ${(() => { const q = ps.filter(p => ec.ocultos.includes(p.status)).length; return q ? `<div class="muted" style="font-size:12.5px">${q} ${plural(q,'proposta está','propostas estão')} em status ocultos. <button class="lnk" data-act="es-painel">Ver colunas</button></div>` : ''; })()}
   <div class="filters">
     <select id="es_banco" data-e="banco" aria-label="Banco">${opts([...new Set(propostasArr().map(p=>p.banco).filter(Boolean))].sort(), e.banco, 'Todos os bancos')}</select>
     <select id="es_vend" data-e="vend" aria-label="Vendedor">${opts(C.vendedores, e.vend, 'Todos os vendedores')}</select>
     <select data-e="ord" aria-label="Ordenar cartões">${[['tempo','Ordenar por tempo no status'],['valor','Ordenar por valor financiado'],['cliente','Ordenar por cliente'],['data','Ordenar por data de cadastro']].map(([k,r]) => `<option value="${k}"${k===(e.ord||'tempo')?' selected':''}>${r}</option>`).join('')}</select>
     <button class="btn sm" data-act="es-dir" title="Inverter a ordem">${(e.dir||1)>0 ? '▲ Crescente' : '▼ Decrescente'}</button>
   </div>
-  <div class="board">${C.status.map(s => { const cs = ps.filter(p => p.status===s.nome).sort(ordEsteira); const cls = (CATS[s.cat]||CATS.andamento).cls;
+  <div class="board">${stCols.map(s => { const cs = ps.filter(p => p.status===s.nome).sort(ordEsteira); const cls = (CATS[s.cat]||CATS.andamento).cls;
     const tot = cs.reduce((a,p)=>a+(+p.valorFinanciado||0),0);
-    return `<section class="col" data-status="${h(s.nome)}"><header><h3><span class="pill c-${cls}">${h(s.nome)}</span></h3><span class="muted num" style="font-size:12px">${cs.length}</span></header>
+    return `<section class="col" data-status="${h(s.nome)}"><header draggable="true" data-escol="${h(s.nome)}" title="Arraste para mudar a posição da coluna"><h3><span class="pill c-${cls}">${h(s.nome)}</span></h3><span class="muted num" style="font-size:12px">${cs.length}</span></header>
       ${cs.length ? `<div class="muted num" style="font-size:12px;padding-inline:2px">${money(tot)}</div>` : ''}
       <div class="cards">${cs.map(p => { const d = diasDesde(p.statusEm||p.criadoEm); const parada = ['andamento','pendente'].includes(s.cat) && d>=DIAS_PARADA;
         return `<article class="card ${parada?'stale':''}" data-act="ver-proposta" data-id="${h(p.id)}">
@@ -1461,6 +1483,13 @@ function vEsteira(){
           <span class="num">${money(p.valorFinanciado)}</span>
         </article>`; }).join('') || '<div class="muted" style="font-size:12px;padding:6px 2px">Vazio</div>'}</div></section>`; }).join('')}</div>`;
 }
+
+let escolArr = null;
+document.addEventListener('dragstart', ev => { const hd = ev.target.closest && ev.target.closest('header[data-escol]'); if(!hd) return; escolArr = hd.dataset.escol; try { ev.dataTransfer.setData('text/plain', escolArr); ev.dataTransfer.effectAllowed = 'move'; } catch(e){} });
+document.addEventListener('dragover', ev => { if(!escolArr) return; const col = ev.target.closest && ev.target.closest('.col[data-status]'); document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over')); if(!col) return; ev.preventDefault(); col.classList.add('over'); });
+document.addEventListener('drop', ev => { if(!escolArr) return; const col = ev.target.closest && ev.target.closest('.col[data-status]'); const n = escolArr; escolArr = null; document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over'));
+  if(!col || col.dataset.status===n) return; ev.preventDefault(); const r = col.getBoundingClientRect(); estMover(n, ev.clientX > r.left + r.width/2 ? 1 : -1, col.dataset.status); });
+document.addEventListener('dragend', () => { if(escolArr){ escolArr = null; document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over')); } });
 
 /* ---------- Administrativo ---------- */
 const ADM = [['bancos','Bancos'],['borderos','Borderôs / malotes'],['operacoes','Operações'],['origens','Origem da venda'],['promotoras','Promotoras'],['convenios','Produtos / convênios'],['status','Status de proposta'],['metas','Metas'],['materiais','Materiais de apoio'],['importacoes','Importações'],['lojas','Lojas e vendedores']];
@@ -2329,8 +2358,9 @@ function logEdicao(antigo, p){ const nz = v => (v==null || v==='' || v===0) ? ''
 const alertasArr = () => { const lim = somaDias(hoje(), -60); return propostasArr().filter(p => stDe(p.status).alerta && ((p.statusEm||p.criadoEm||'').slice(0,10) >= lim || (p.data||'') >= lim)); };
 function topbar(){ const n = alertasArr().length; const q = (S.gq||'').trim(); const qd = dig(q);
   const res = q.length >= 2 ? clientesArr().filter(c => semAc(c.nome).includes(semAc(q)) || (qd.length >= 3 && dig(c.cpf).includes(qd))).slice(0,8) : [];
-  return `<div class="topbar"><div class="gbusca"><input type="search" id="gq" placeholder="Pesquisar cliente" value="${h(S.gq||'')}" aria-label="Pesquisar cliente" autocomplete="off">
-    ${q.length >= 2 ? `<div class="gres">${res.length ? res.map(c => `<button type="button" data-act="gq-cli" data-id="${h(c.id)}"><b>${h(c.nome)}</b><span class="mono muted">${h(fDoc(c.cpf))}</span></button>`).join('') : '<span class="muted" style="padding:8px 10px;display:block">Nenhum cliente encontrado.</span>'}</div>` : ''}</div>
+  const wa = window.vConversas && pode('atendimento','ver') ? `<a class="iconbtn wabtn${rota==='conversas'?' on':''}" href="#conversas" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="wab" d="M12 2.5a9.5 9.5 0 0 0-8.2 14.3L2.5 21.5l4.8-1.3A9.5 9.5 0 1 0 12 2.5z"/><path class="waf" d="M9.1 7.3c-.2-.5-.4-.5-.6-.5h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.9 4.5 4 2.2.9 2.7.7 3.2.7.5-.1 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3l-1.8-.9c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.6.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.4-1.8-.2-.3 0-.4.1-.5l.4-.5.3-.5c.1-.2 0-.4 0-.5l-.9-2z"/></svg></a>` : '';
+  return `<div class="topbar"><div class="tbl">${wa}<div class="gbusca"><input type="search" id="gq" placeholder="Pesquisar cliente" value="${h(S.gq||'')}" aria-label="Pesquisar cliente" autocomplete="off">
+    ${q.length >= 2 ? `<div class="gres">${res.length ? res.map(c => `<button type="button" data-act="gq-cli" data-id="${h(c.id)}"><b>${h(c.nome)}</b><span class="mono muted">${h(fDoc(c.cpf))}</span></button>`).join('') : '<span class="muted" style="padding:8px 10px;display:block">Nenhum cliente encontrado.</span>'}</div>` : ''}</div></div>
     <span class="tbicons"><a class="iconbtn" href="#atendimento" title="Central de atendimento" aria-label="Central de atendimento"><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1"/><rect x="17" y="14" width="4" height="6" rx="1"/></svg></a>
     <button type="button" class="iconbtn" data-act="baixar-tela" title="Baixar esta tela em Excel" aria-label="Baixar em Excel"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
     <button type="button" class="iconbtn" data-act="simulador" title="Calculadora: simulador livre" aria-label="Calculadora"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11v6M8 15h2M12 15h2M8 18h6"/></svg></button>
@@ -2384,6 +2414,18 @@ function barraSel(){ const ids = [...S.sel].filter(id => S.propostas[id]); if(!i
     <button class="btn sm" data-act="sel-limpar">Limpar seleção</button></div>`; }
 async function selStatus(){ const novo = $('#sel_st').value; if(!novo){ toast('Escolha o novo status.', true); return; } const ids = [...S.sel].filter(id => S.propostas[id] && S.propostas[id].status!==novo);
   for(const id of ids) await mudarStatus(id, novo, 'Alteração em massa'); toast(`${ids.length} ${plural(ids.length,'proposta alterada','propostas alteradas')} para “${novo}”.`); }
+/* v0.9.5: selecionar e excluir clientes e tabelas em lote (só master) */
+function barraSelMaster(tipo, visiveis){ const set = tipo==='cli' ? S.selCli : S.selTab; const ids = [...set].filter(id => (tipo==='cli' ? S.clientes : S.tabelas)[id]); if(!ids.length) return '';
+  const emUso = ids.filter(id => tipo==='cli' ? propostasArr().some(p => p.clienteId===id) : propostasArr().some(p => p.tabelaId===id)).length;
+  const rot = tipo==='cli' ? plural(ids.length,'cliente selecionado','clientes selecionados') : plural(ids.length,'tabela selecionada','tabelas selecionadas');
+  return `<div class="selbar"><b>${ids.length} ${rot}</b>${emUso ? `<span class="muted">${emUso} ${tipo==='cli' ? plural(emUso,'tem proposta e não será excluído','têm propostas e não serão excluídos') : plural(emUso,'é usada em proposta e não será excluída','são usadas em propostas e não serão excluídas')}</span>` : ''}
+    <button class="btn sm danger ${S.armado==='selx-'+tipo?'armed':''}" data-act="selm-excluir" data-t="${tipo}" ${ids.length===emUso?'disabled':''}>${S.armado==='selx-'+tipo ? `Confirmar exclusão de ${ids.length-emUso}` : 'Excluir selecionados'}</button>
+    <button class="btn sm" data-act="selm-limpar" data-t="${tipo}">Limpar seleção</button></div>`; }
+async function selmExcluir(tipo){ const cli = tipo==='cli'; const set = cli ? S.selCli : S.selTab; const col = cli ? 'clientes' : 'tabelas';
+  const ids = [...set].filter(id => (cli ? S.clientes : S.tabelas)[id] && !propostasArr().some(p => cli ? p.clienteId===id : p.tabelaId===id));
+  let ok = 0; for(const id of ids){ try { await gravar(col, id, null); set.delete(id); ok++; } catch(e){ break; } }
+  S.armado = null; const fic = set.size; if(!fic) set.clear();
+  toast(`${ok} ${cli ? plural(ok,'cliente excluído','clientes excluídos') : plural(ok,'tabela excluída','tabelas excluídas')}.` + (fic ? ` ${fic} ${plural(fic,'ficou','ficaram')} porque ${cli ? 'têm propostas' : 'estão em uso'}.` : '')); render(); }
 async function selExcluir(){ const ids = [...S.sel].filter(id => S.propostas[id]); for(const id of ids){ try { await gravar('propostas', id, null); } catch(e){} } S.sel.clear(); S.armado = null; toast(`${ids.length} ${plural(ids.length,'proposta excluída','propostas excluídas')}.`); render(); }
 function selBordero(){ formBordero(); document.querySelectorAll('#fBordero input[name=pid]').forEach(x => { x.checked = S.sel.has(x.value); }); try { filtrarBordBanco(); } catch(e){} }
 
@@ -2535,10 +2577,11 @@ async function confirmarImportTabelas(){ const r = S.impTab; if(!r || !r.ok.leng
 /* ---------- eventos ---------- */
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-act]'); if(!el) return;
+  if(ev.target.closest('td.ck,th.ck') && el.tagName==='TR') return;
   if(el.tagName==='SELECT' || ev.target.closest('select')) return;
   const a = el.dataset.act, id = el.dataset.id; if(!['menu-prop','config-layout','cfg'].includes(a)) fecharMenu();
   if(negado(a)){ ev.preventDefault(); return; }
-  if(!['sel-excluir','excluir-proposta','excluir-cliente','apagar-exemplos','excluir-doc','excluir-campanha','excluir-lanc','excluir-usuario','excluir-grupo','excluir-bonus'].includes(a) && S.armado){ S.armado = null; }
+  if(!['sel-excluir','selm-excluir','excluir-proposta','excluir-cliente','apagar-exemplos','excluir-doc','excluir-campanha','excluir-lanc','excluir-usuario','excluir-grupo','excluir-bonus'].includes(a) && S.armado){ S.armado = null; }
   switch(a){
     case 'det-editar': formDet(el.dataset.k, +el.dataset.i); break;
     case 'novo-status-cad': formStatusCad(); break;
@@ -2590,6 +2633,12 @@ document.addEventListener('click', async ev => {
     case 'cfg': ev.stopPropagation(); acaoConfig(el.dataset.v); break;
     case 'gq-cli': S.gq = ''; verCliente(id); render(); break;
     case 'sel-limpar': S.sel.clear(); render(); break;
+    case 'selm-limpar': (el.dataset.t==='cli' ? S.selCli : S.selTab).clear(); S.armado = null; render(); break;
+    case 'selm-excluir': if(S.armado==='selx-'+el.dataset.t) await selmExcluir(el.dataset.t); else { S.armado = 'selx-'+el.dataset.t; render(); } break;
+    case 'es-painel': S.estPainel = !S.estPainel; render(); break;
+    case 'es-mover': estMover(el.dataset.n, +el.dataset.d); break;
+    case 'es-todos': { const c = estCfg(); c.ocultos = []; estSalvar(c); break; }
+    case 'es-padrao': { const c = estCfg(); c.ordem = cad().status.map(s => s.nome); estSalvar(c); break; }
     case 'sel-status': selStatus(); break;
     case 'sel-bordero': selBordero(); break;
     case 'sel-excluir': if(S.armado==='selx') selExcluir(); else { S.armado = 'selx'; render(); } break;
@@ -2722,6 +2771,11 @@ document.addEventListener('change', ev => {
   const t = ev.target;
   if(t.dataset.st){ const [g,k] = t.dataset.st.split('.'); S.f[g][k] = t.type==='checkbox' ? t.checked : (t.inputMode==='numeric' ? dig(t.value) : t.value); if(g==='imp' && S.drawer) formCampanha(S.drawer.id); else render(); }
   else if(t.dataset.stcor!=null){ const C = clone(cad()); C.statusAtend[+t.dataset.stcor].cor = t.value; salvarCad(C); }
+  else if(t.classList.contains('selc')){ if(t.checked) S.selCli.add(t.dataset.id); else S.selCli.delete(t.dataset.id); S.armado = null; render(); }
+  else if(t.id==='selCliTodos'){ filtrarClientes().forEach(c => t.checked ? S.selCli.add(c.id) : S.selCli.delete(c.id)); S.armado = null; render(); }
+  else if(t.classList.contains('selt')){ if(t.checked) S.selTab.add(t.dataset.id); else S.selTab.delete(t.dataset.id); S.armado = null; render(); }
+  else if(t.id==='selTabTodas'){ document.querySelectorAll('input.selt').forEach(x => t.checked ? S.selTab.add(x.dataset.id) : S.selTab.delete(x.dataset.id)); S.armado = null; render(); }
+  else if(t.dataset.esto!=null){ const c = estCfg(); const n = t.dataset.esto; c.ocultos = t.checked ? c.ocultos.filter(x => x!==n) : c.ocultos.concat([n]); estSalvar(c); }
   else if(t.classList.contains('selp')){ if(t.checked) S.sel.add(t.dataset.id); else S.sel.delete(t.dataset.id); render(); }
   else if(t.id==='selTodas'){ filtrarPropostas().forEach(p => t.checked ? S.sel.add(p.id) : S.sel.delete(p.id)); render(); }
   else if(t.id==='cx_base'){ calcCx(); } else if(t.id==='cx_rec'){ recCx(); }
