@@ -731,6 +731,9 @@ const tplDisp = () => { const n = WA.disp.novo; return WA.templates.find(t => t.
 // Lista de contatos conforme a origem escolhida: [{telefone, nome, cliente_id}]
 function contatosDisp(){
   const n = WA.disp.novo, cls = st().clientes || {};
+  if(n.fonte === 'planilha'){ const pl = n.planilha; if(!pl || pl.fone < 0) return [];
+    return pl.linhas.map(l => { const extra = {}; pl.cab.forEach((c, i) => { extra[c.toLowerCase()] = l[i] || ''; });
+      return { telefone:(l[pl.fone]||'').replace(/\D/g,''), nome: pl.nome >= 0 ? (l[pl.nome]||'') : '', extra }; }).filter(x => x.telefone); }
   if(n.fonte === 'colar') return n.colar.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => { const [f, ...r] = l.split(/[;,\t]/); return { telefone:f.replace(/\D/g,''), nome:r.join(' ').trim() }; }).filter(x => x.telefone);
   if(n.fonte === 'conversas') return WA.conversas.filter(c => (!n.tag || (c.etiquetas||[]).includes(n.tag)) && (!n.etapa || (etapaDe(c)||{}).id === n.etapa))
     .map(c => ({ telefone:c.wa_id, nome:nomeConv(c), cliente_id:c.cliente_id || null }));
@@ -742,7 +745,7 @@ function clientesFiltrados(){
     && (!q || (c.nome||'').toLowerCase().includes(q) || (qd.length >= 4 && (String(c.cpf||'').replace(/\D/g,'').includes(qd) || foneCliente(c).includes(qd)))))
     .sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
 }
-const varsDe = (n, x) => n.vars.map(v => v.replace(/\{nome\}/gi, primeiro(x.nome) || n.semNome.trim()).replace(/\{nome_completo\}/gi, (x.nome||'').trim() || n.semNome.trim()).trim());
+const varsDe = (n, x) => n.vars.map(v => v.replace(/\{([^{}]+)\}/g, (m, k) => x.extra && !/^nome(_completo)?$/i.test(k) && x.extra[k.trim().toLowerCase()] !== undefined ? x.extra[k.trim().toLowerCase()] : m).replace(/\{nome\}/gi, primeiro(x.nome) || n.semNome.trim()).replace(/\{nome_completo\}/gi, (x.nome||'').trim() || n.semNome.trim()).trim());
 
 function telaDisp(){
   const D = WA.disp;
@@ -800,6 +803,14 @@ function formDisp(){
     origem = `<div class="wa-disp-filtro"><select data-wa-d="tag" aria-label="Etiqueta">${op('', 'Qualquer etiqueta', n.tag)}${WA.etiquetas.map(e => op(e.nome, e.nome, n.tag)).join('')}</select>
       ${WA.etapas.length ? `<select data-wa-d="etapa" aria-label="Etapa do funil">${op('', 'Qualquer etapa', n.etapa)}${WA.etapas.map(e => op(e.id, e.nome, n.etapa)).join('')}</select>` : ''}
       <small>Usa as ${WA.conversas.length} conversas mais recentes.</small></div>`;
+  } else if(n.fonte === 'planilha'){
+    const pl = n.planilha, opc = (sel, vazio) => (vazio ? op(-1, vazio, sel) : '') + pl.cab.map((c, i) => op(i, c, sel)).join('');
+    origem = `<label class="btn wa-bib">${pl ? 'Trocar planilha' : 'Escolher planilha (.xlsx ou .csv)'}<input type="file" data-wa-planilha accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>
+      ${pl ? `<p class="wa-nota"><b>${esc(pl.arquivo)}</b>: ${pl.linhas.length} linhas. Usa a primeira aba; a primeira linha é o cabeçalho.</p>
+      <div class="wa-grade"><label>Coluna do telefone<select data-wa-pl="fone">${opc(pl.fone, 'Escolha')}</select></label><label>Coluna do nome<select data-wa-pl="nome">${opc(pl.nome, 'Sem nome')}</select></label></div>
+      <p class="wa-nota">Nas variáveis do modelo dá para usar qualquer coluna entre chaves, por exemplo ${pl.cab.slice(0, 3).map(c => '<b>{' + esc(c) + '}</b>').join(', ')}.</p>
+      <div class="wa-tabwrap wa-disp-itens"><table class="wa-tab"><thead><tr>${pl.cab.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${pl.linhas.slice(0, 5).map(l => `<tr>${pl.cab.map((_, i) => `<td>${esc(l[i]||'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      : '<p class="wa-nota">Uma linha por contato, com uma coluna de telefone (com DDD). Outras colunas (nome, convênio, valor...) podem ir nas variáveis do modelo.</p>'}`;
   } else {
     origem = `<label>Um contato por linha: telefone com DDD e, se quiser, ponto e vírgula e o nome<textarea data-wa-d="colar" rows="6" placeholder="31999998888; Maria Souza&#10;(21) 98888-7777; João">${esc(n.colar)}</textarea></label>`;
   }
@@ -814,7 +825,7 @@ function formDisp(){
       ${n.vars.some(v => /\{nome/i.test(v)) ? `<label>Quando o contato não tiver nome, usar<input data-wa-d="semNome" value="${esc(n.semNome)}" placeholder="ex.: cliente"></label>` : ''}</div>
       <p class="wa-nota"><b>{nome}</b> vira o primeiro nome de cada contato; <b>{nome_completo}</b>, o nome inteiro. O resto vai igual para todos.</p>` : ''}` : '<p class="wa-faixa">Escolha um modelo.</p>'}
     <h4>Para quem</h4>
-    <div class="wa-filtros wa-rel-per">${[['clientes','Clientes do CRM'],['conversas','Conversas (etiqueta/funil)'],['colar','Colar números']].map(([k,tx]) => `<button class="${n.fonte===k?'on':''}" data-act="wa-disp-fonte" data-v="${k}">${tx}</button>`).join('')}</div>
+    <div class="wa-filtros wa-rel-per">${[['clientes','Clientes do CRM'],['conversas','Conversas (etiqueta/funil)'],['planilha','Planilha Excel'],['colar','Colar números']].map(([k,tx]) => `<button class="${n.fonte===k?'on':''}" data-act="wa-disp-fonte" data-v="${k}">${tx}</button>`).join('')}</div>
     ${origem}
     <h4>Ritmo</h4>
     <div class="wa-grade">
@@ -851,6 +862,63 @@ async function recarregarModelos(){
   const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
   if(!tp.error) WA.templates = tp.data; await carregarDisp();
 }
+/* Planilha: lê .xlsx (zip + XML, sem biblioteca) e .csv no navegador. Devolve { cab:[...], linhas:[[...]] } */
+async function lerPlanilha(f){
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let tab;
+  if(buf[0] === 0x50 && buf[1] === 0x4b) tab = await lerXlsx(buf);
+  else { let txt = new TextDecoder('utf-8').decode(buf); if(txt.includes('�')) txt = new TextDecoder('windows-1252').decode(buf); tab = lerCsv(txt); }
+  tab = tab.map(l => l.map(v => String(v ?? '').trim())).filter(l => l.some(Boolean));
+  if(!tab.length) throw new Error('A planilha está vazia.');
+  // Primeira linha é cabeçalho se não tiver telefone nela
+  const temFone = l => l.some(v => /^\+?[\d\s().-]{10,18}$/.test(v) && v.replace(/\D/g,'').length >= 10);
+  const cab = temFone(tab[0]) ? tab[0].map((_, i) => 'Coluna ' + (i+1)) : tab.shift().map((v, i) => v || 'Coluna ' + (i+1));
+  return { cab, linhas: tab };
+}
+function lerCsv(txt){
+  const l1 = txt.split(/\r?\n/)[0] || '', sep = [';', '\t', ','].sort((a,b) => l1.split(b).length - l1.split(a).length)[0];
+  const out = []; let lin = [], v = '', q = false;
+  for(let i = 0; i < txt.length; i++){ const c = txt[i];
+    if(q){ if(c === '"'){ if(txt[i+1] === '"'){ v += '"'; i++; } else q = false; } else v += c; }
+    else if(c === '"') q = true; else if(c === sep){ lin.push(v); v = ''; }
+    else if(c === '\n' || c === '\r'){ if(c === '\r' && txt[i+1] === '\n') i++; lin.push(v); out.push(lin); lin = []; v = ''; }
+    else v += c; }
+  if(v || lin.length){ lin.push(v); out.push(lin); }
+  return out;
+}
+async function lerXlsx(buf){
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let fim = -1;
+  for(let i = buf.length - 22; i >= Math.max(0, buf.length - 70000); i--) if(dv.getUint32(i, true) === 0x06054b50){ fim = i; break; }
+  if(fim < 0) throw new Error('Arquivo Excel inválido. Salve de novo como .xlsx ou .csv.');
+  const arqs = {}; let p = dv.getUint32(fim + 16, true);
+  for(let k = dv.getUint16(fim + 10, true); k > 0; k--){
+    const met = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), ini = dv.getUint32(p + 42, true);
+    const nome = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl)); arqs[nome] = { met, tam, ini }; p += 46 + nl + el + cl; }
+  const abrir = async nome => { const a = arqs[nome]; if(!a) return null;
+    const d = a.ini + 30 + dv.getUint16(a.ini + 26, true) + dv.getUint16(a.ini + 28, true), dados = buf.subarray(d, d + a.tam);
+    if(a.met === 0) return new TextDecoder().decode(dados);
+    if(typeof DecompressionStream === 'undefined') throw new Error('Este navegador não lê .xlsx. Salve a planilha como .csv.');
+    return await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); };
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const ss = await abrir('xl/sharedStrings.xml'); const textos = ss ? [...xml(ss).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+  // primeira aba (na ordem do workbook)
+  let alvo = 'xl/worksheets/sheet1.xml';
+  try { const wb = xml(await abrir('xl/workbook.xml')), rels = xml(await abrir('xl/_rels/workbook.xml.rels'));
+    const rid = wb.getElementsByTagName('sheet')[0].getAttribute('r:id'); const r = [...rels.getElementsByTagName('Relationship')].find(x => x.getAttribute('Id') === rid);
+    if(r){ const t = r.getAttribute('Target').replace(/^\//, ''); alvo = t.startsWith('xl/') ? t : 'xl/' + t; } } catch(_){}
+  const sh = await abrir(alvo); if(!sh) throw new Error('Não achei a primeira aba da planilha.');
+  const col = ref => { let n = 0; for(const ch of ref.replace(/\d+/g,'')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  return [...xml(sh).getElementsByTagName('row')].map(row => { const l = [];
+    for(const c of row.getElementsByTagName('c')){ const t = c.getAttribute('t'), vv = c.getElementsByTagName('v')[0], v = vv ? vv.textContent : '';
+      let val = t === 's' ? (textos[+v] ?? '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : v;
+      if(t !== 's' && t !== 'inlineStr' && /^\d+(\.\d+)?E\+\d+$/i.test(val)) val = BigInt(Math.round(Number(val))).toString();  // telefone salvo como número científico
+      l[col(c.getAttribute('r') || '')] = val; }
+    return Array.from(l, v => v ?? ''); });
+}
+const acharCol = (cab, linhas, re, fone) => { let i = cab.findIndex(c => re.test(c)); if(i >= 0) return i;
+  if(fone){ let melhor = -1, max = 0; cab.forEach((_, k) => { const n = linhas.slice(0, 50).filter(l => (l[k]||'').replace(/\D/g,'').length >= 10).length; if(n > max){ max = n; melhor = k; } }); return melhor; }
+  return -1; };
+
 const ACTS_DISP = {
   'wa-disp-novo': () => { novoDisp(); redesenha(); },
   'wa-disp-fechar': () => { WA.disp.novo = null; redesenha(); },
@@ -1086,6 +1154,10 @@ document.addEventListener('change', ev => { const t = ev.target, n = WA.disp.nov
     if(['tpl','conta_id'].includes(t.dataset.waD)) n.vars = varsPadrao(tplDisp());
     redesenha(); }
   else if(t.matches('[data-wa-dsel]') && n){ if(t.checked) n.sel[t.dataset.waDsel] = true; else delete n.sel[t.dataset.waDsel]; redesenhaFoco('[data-wa-d="q"]', 0); }
+  else if(t.matches('select[data-wa-pl]') && n && n.planilha){ n.planilha[t.dataset.waPl] = +t.value; redesenha(); }
+  else if(t.matches('[data-wa-planilha]') && n){ const f = t.files[0]; if(!f) return;
+    lerPlanilha(f).then(tb => { n.planilha = { arquivo:f.name, ...tb, fone:acharCol(tb.cab, tb.linhas, /tel|fone|celular|whats|n[uú]mero/i, true), nome:acharCol(tb.cab, tb.linhas, /^\s*nome|cliente/i) };
+      if(n.planilha.fone < 0) aviso('Não achei a coluna de telefone. Escolha abaixo.', true); redesenha(); }).catch(e => aviso(e.message || String(e), true)); }
   else if(t.matches('select[data-wa-m]') && m) m[t.dataset.waM] = t.value; });
 document.addEventListener('input', ev => { const t = ev.target;
   if(t.matches('[data-wa-txt]')){ WA.rascunho[WA.sel] = t.value; buscarSug(t); }
