@@ -2580,7 +2580,7 @@ document.addEventListener('click', async ev => { const el = ev.target.closest &&
     toast(`${l.length} ${plural(l.length,'tabela salva','tabelas salvas')}.` + (ruins ? ` ${ruins} sem banco ou coeficiente/taxa e prazo ${plural(ruins,'ficou','ficaram')} de fora.` : '')); }
   else if(a==='copiar'){ const t = (el.closest('.simwrap').querySelector('textarea[data-simm]')||{}).value || ''; try { await navigator.clipboard.writeText(t); toast('Mensagem copiada.'); } catch(e){ toast('Não consegui copiar. Selecione o texto e copie.', true); } return; }
   else if(a==='enviar'){ const t = ((el.closest('.simwrap').querySelector('textarea[data-simm]')||{}).value || '').trim(); if(!t || !s.ctx.enviar) return; el.disabled = true;
-    try { await s.ctx.enviar(t); toast('Mensagem enviada na conversa.'); } catch(e){ toast('Não consegui enviar: ' + (e.message||e), true); el.disabled = false; } return; }
+    try { const ok = await s.ctx.enviar(t); if(ok===false) throw new Error('a conversa recusou o envio'); toast('Mensagem enviada na conversa.'); } catch(e){ toast('Não consegui enviar: ' + (e.message||e), true); el.disabled = false; } return; }
   simRedesenhar(); });
 document.addEventListener('change', ev => { const t = ev.target; if(t.id==='sim_arq'){ simAddArquivos(t.files); t.value = ''; return; }
   if(t.dataset && t.dataset.simt){ const [i, k] = t.dataset.simt.split('.'); S.sim.taxasEd[+i][k] = t.type==='checkbox' ? t.checked : t.value; if(k==='conv' || k==='ativo') simRedesenhar(); }
