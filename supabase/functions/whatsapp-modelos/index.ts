@@ -6,6 +6,7 @@
 //        { conta_id, acao:'apagar', nome }     -> apaga o modelo na Meta
 //        botoes (no criar): [{ tipo:'resposta'|'link', texto, url? }] (até 10; link até 2, sem variável)
 //        { conta_id, acao:'custos', de, ate }  -> quanto a Meta cobrou (por dia e por categoria)
+//        { conta_id, acao:'saude' }            -> confere se o número está conectado (qualquer usuário logado; religa os avisos se caíram)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors, GRAPH } from "../_shared/meta.ts";
 
@@ -26,7 +27,7 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return resp({ erro: "Dados inválidos" }, 400); }
 
   const { data: master } = await usuario.rpc("sou_master");
-  if (master !== true) return resp({ erro: "Somente o master pode atualizar os modelos." }, 403);
+  if (master !== true && b.acao !== "saude") return resp({ erro: "Somente o master pode atualizar os modelos." }, 403);
   // A leitura como usuário garante que a conta é da empresa dele
   const { data: conta } = await usuario.from("wa_contas").select("id,empresa_id,phone_number_id,waba_id").eq("id", b.conta_id).maybeSingle();
   if (!conta) return resp({ erro: "Número não encontrado." }, 404);
@@ -34,6 +35,7 @@ Deno.serve(async (req) => {
 
   const { data: token } = await admin.rpc("wa_token", { p_phone_number_id: conta.phone_number_id });
   const tk = token ?? Deno.env.get("WHATSAPP_TOKEN");
+  if (b.acao === "saude") return saude(conta, tk);
   if (!tk) return resp({ erro: "O token do WhatsApp ainda não foi configurado." }, 400);
 
   if (b.acao === "criar") return criar(conta, tk, b);
@@ -152,4 +154,38 @@ async function custos(conta: any, tk: string, b: Record<string, any>) {
   }
   const total = pontos.reduce((t, p) => t + (Number(p.custo) || 0), 0);
   return resp({ ok: true, moeda: j.currency ?? "USD", total, pontos });
+}
+
+// Saúde do número: token válido, número conectado, qualidade e avisos (webhook) ligados à conta
+async function saude(conta: any, tk: string | null) {
+  const problemas: string[] = [];
+  if (!tk) return resp({ ok: true, problemas: ["O token do WhatsApp não está configurado. O master precisa gravar em Configurar WhatsApp."] });
+  const H = { Authorization: `Bearer ${tk}` };
+  let status = "", qualidade = "", religado = false;
+  try {
+    const r = await fetch(`${GRAPH}/${conta.phone_number_id}?fields=status,quality_rating,display_phone_number`, { headers: H });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const cod = j?.error?.code;
+      problemas.push(cod === 190 ? "O token da Meta expirou ou foi trocado. O master precisa gravar um novo em Configurar WhatsApp."
+        : `A Meta não respondeu sobre o número: ${j?.error?.message ?? "HTTP " + r.status}`);
+    } else {
+      status = String(j.status ?? ""); qualidade = String(j.quality_rating ?? "");
+      if (status && !["CONNECTED", "MIGRATED"].includes(status.toUpperCase())) problemas.push(`O número está com situação "${status}" na Meta e pode não enviar nem receber mensagens.`);
+      if (qualidade.toUpperCase() === "RED") problemas.push("A qualidade do número está baixa (vermelha) na Meta. Reduza disparos para não ser limitado.");
+    }
+  } catch (_) { problemas.push("Não consegui falar com a Meta agora."); }
+  if (conta.waba_id && !problemas.some((p) => p.includes("token"))) {
+    try {
+      const r = await fetch(`${GRAPH}/${conta.waba_id}/subscribed_apps`, { headers: H });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(j.data) && j.data.length === 0) {
+        // Os avisos de mensagens novas deixaram de vir para o CRM: tenta religar sozinho
+        const r2 = await fetch(`${GRAPH}/${conta.waba_id}/subscribed_apps`, { method: "POST", headers: H });
+        religado = r2.ok && (await r2.json().catch(() => ({})))?.success === true;
+        if (!religado) problemas.push("As mensagens novas pararam de chegar ao CRM (a conta foi desligada do app na Meta). O master deve clicar em \"Ligar conta e buscar modelos\".");
+      }
+    } catch (_) { /* segue */ }
+  }
+  return resp({ ok: true, problemas, status, qualidade, religado });
 }

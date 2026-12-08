@@ -61,8 +61,35 @@ async function carregarListas(){
   if(!mo.error) WA.motivos = mo.data; WA.temArq = !aq.error; if(!aq.error) WA.arquivos = aq.data || []; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
   await carregarMais();
+  conferirSaude();
 }
 // Funções novas (07/12): configuração, departamentos, online, tarefas e recados. Sem o SQL novo, a tela segue sem elas.
+/* ---------- aviso de número desconectado ---------- */
+async function conferirSaude(){
+  clearTimeout(WA._saude); WA._saude = setTimeout(conferirSaude, 30 * 60e3);
+  const res = {};
+  for(const c of WA.contas){
+    try { const { data } = await sb.functions.invoke('whatsapp-modelos', { body:{ conta_id:c.id, acao:'saude' } });
+      if(data && data.ok) res[c.id] = data; if(data && data.religado) aviso('Os avisos de mensagens novas tinham caído e foram religados.'); } catch(_){}
+  }
+  WA.saude = res; redesenha();
+}
+function avisoSaude(){
+  const itens = [];
+  Object.entries(WA.saude || {}).forEach(([id, s]) => { const c = WA.contas.find(x => x.id === id);
+    (s.problemas || []).forEach(p => itens.push(`${WA.contas.length > 1 && c ? '<b>' + esc(c.numero_exibicao || c.nome) + ':</b> ' : ''}${esc(p)}`)); });
+  // Sinal extra: em horário de expediente, nenhuma mensagem de cliente há mais de 4 horas
+  const ult = WA.conversas.reduce((m, c) => c.ultima_entrada_em && c.ultima_entrada_em > m ? c.ultima_entrada_em : m, '');
+  const h = ult ? (Date.now() - new Date(ult).getTime()) / 36e5 : 0;
+  if(h > 4 && WA.cfg && noExpediente()) itens.push(`Nenhuma mensagem de cliente chegou há ${Math.floor(h)} horas. Se for estranho, confira o WhatsApp no celular ou avise o master.`);
+  if(!itens.length) return '';
+  return `<div class="wa-faixa ruim wa-saude">⚠️ ${itens.join('<br>')}${souMaster() ? ' <button class="lnk" data-act="wa-config">Configurar WhatsApp</button>' : ''}</div>`;
+}
+function noExpediente(){
+  const h = (WA.cfg && WA.cfg.horario) || {}; const agora = new Date(new Date().toLocaleString('en-US', { timeZone:'America/Sao_Paulo' }));
+  const hh = String(agora.getHours()).padStart(2, '0') + ':' + String(agora.getMinutes()).padStart(2, '0');
+  return (h[agora.getDay()] || h[String(agora.getDay())] || []).some(([a, b]) => hh >= a && hh < b);
+}
 async function carregarMais(){
   const [cf, dp, pr, tf, rc] = await Promise.all([
     sb.from('wa_config').select('*').maybeSingle(),
@@ -185,6 +212,7 @@ window.vConversas = function(){
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
     <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  ${avisoSaude()}
   <div class="wa-barra-eu">${WA.temCfg ? `<span class="wa-eu">${ponto(eu())}<select data-wa-status aria-label="Meu status">${[['online','Online'],['ausente','Ausente']].map(([k,t]) => `<option value="${k}"${WA.meuStatus===k?' selected':''}>${t}</option>`).join('')}</select></span>` : ''}
     <button class="btn ic${WA.som ? ' on' : ''}" data-act="wa-som" title="${WA.som ? 'Desligar' : 'Ligar'} som e aviso de mensagem nova">${WA.som ? '🔔' : '🔕'}</button>
     ${WA.equipe.length && WA.temCfg ? `<span class="wa-online">${WA.equipe.filter(p => statusDe(p.login) !== 'offline').map(p => `<span>${ponto(p.login)}${esc(p.nome.split(' ')[0])}</span>`).join('') || '<small>Ninguém online</small>'}</span>` : ''}</div>
@@ -1947,5 +1975,6 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-proximas{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:7px 14px;background:var(--accent-soft,#e3f5ef);border-bottom:1px solid var(--line,#dce1e9);font-size:12.5px}
 .wa-proximas b{margin-right:4px}.wa-proximas .venc{color:var(--bad,#b8322b);font-weight:600}.wa-proximas small{color:var(--muted,#5a6576)}
 .wa-crm-at{border:1px solid var(--line,#dce1e9);border-radius:8px;padding:6px 10px;margin:6px 0}
+.wa-saude{margin:0 0 10px}
 </style>`;
 })();
