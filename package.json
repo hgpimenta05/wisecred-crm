@@ -3,6 +3,13 @@
   "private": true,
   "version": "0.9.4",
   "type": "module",
-  "scripts": { "build": "node scripts/build.mjs" },
-  "engines": { "node": ">=18" }
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "node-forge": "1.4.4"
+  }
 }

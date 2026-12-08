@@ -2,6 +2,14 @@
   "buildCommand": "node scripts/build.mjs",
   "outputDirectory": "public",
   "framework": null,
+  "regions": [
+    "gru1"
+  ],
+  "functions": {
+    "api/nfse.js": {
+      "maxDuration": 60
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

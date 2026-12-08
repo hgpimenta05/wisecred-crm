@@ -22,6 +22,7 @@ const html = `<!doctype html>
 <body>
 ${corpo}
 <script src="whatsapp/conversas.js" onload="window.render&&window.render()"></script>
+<script src="nfse/nfse.js" onload="window.render&&window.render()"></script>
 </body>
 </html>
 `;
