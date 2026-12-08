@@ -89,10 +89,10 @@ function vNfse(){
     <label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center">De <input type="date" data-nff="de" value="${esc(f.de)}"></label><label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center">até <input type="date" data-nff="ate" value="${esc(f.ate)}"></label>
     <button type="button" class="btn sm" data-nf="recarregar">Atualizar</button></div>
   ${f.amb==='homologacao' ? '<p class="muted" style="font-size:12.5px;margin:0 0 8px">Homologação = notas de teste, sem valor fiscal (o PDF sai com o aviso “sem validade jurídica”).</p>' : cfg.producao_liberada ? '' : '<p class="muted" style="font-size:12.5px;margin:0 0 8px">A emissão em produção ainda não foi liberada pelo master (Configuração).</p>'}
-  <div class="tablewrap"><table><thead><tr><th>Data</th><th>Nº NFS-e</th><th>DPS</th><th>Tomador</th><th>Descrição</th><th class="r">Valor</th><th>Situação</th></tr></thead><tbody>
+  <div class="tablewrap"><table><thead><tr><th>Data</th><th>Nº NFS-e</th><th>DPS</th><th>Tomador</th><th>Descrição</th><th class="r">Valor</th><th>Situação</th><th>Arquivos</th></tr></thead><tbody>
   ${l.length ? l.map(n => { const [sr, sc] = SIT[n.situacao] || [n.situacao,'pen']; return `<tr class="click" data-nf="ver" data-id="${esc(n.id)}"><td class="num">${dataBR(n.emitida_em || n.criado_em)}</td><td class="num"><b>${esc(n.numero_nfse||'—')}</b></td><td class="num muted">${esc(n.serie)}-${esc(n.numero_dps)}</td>
-    <td>${esc(n.tomador_nome||'Sem tomador')}<br><small class="muted">${esc(fDoc(n.tomador_doc))}</small></td><td>${esc(String(n.descricao||'').slice(0,70))}${String(n.descricao||'').length>70?'…':''}</td><td class="r num">${brl(n.valor)}</td><td><span class="pill c-${sc}">${sr}</span></td></tr>`; }).join('')
-   : `<tr><td colspan="7" class="empty">Nenhuma nota ${f.amb==='homologacao'?'de teste ':''}no filtro.</td></tr>`}</tbody></table></div>`;
+    <td>${esc(n.tomador_nome||'Sem tomador')}<br><small class="muted">${esc(fDoc(n.tomador_doc))}</small></td><td>${esc(String(n.descricao||'').slice(0,70))}${String(n.descricao||'').length>70?'…':''}</td><td class="r num">${brl(n.valor)}</td><td><span class="pill c-${sc}">${sr}</span></td><td style="white-space:nowrap">${n.situacao==='emitida'||n.situacao==='cancelada' ? `<button type="button" class="btn sm" data-nf="pdf" data-id="${esc(n.id)}" title="Baixar o DANFSe em PDF">PDF</button> <button type="button" class="btn sm" data-nf="xml" data-id="${esc(n.id)}" title="Baixar o XML da nota">XML</button>` : ''}</td></tr>`; }).join('')
+   : `<tr><td colspan="8" class="empty">Nenhuma nota ${f.amb==='homologacao'?'de teste ':''}no filtro.</td></tr>`}</tbody></table></div>`;
 }
 
 /* ---------- ver nota ---------- */
@@ -116,7 +116,7 @@ function verNota(id){
     <dt>Emitida por</dt><dd>${esc(n.criado_email||'')} em ${dataHoraBR(n.criado_em)}</dd>
   </dl>
   <div class="nf-btns">
-    ${n.situacao==='emitida'||n.situacao==='cancelada' ? `<button class="btn pri" data-nf="danfse" data-id="${esc(id)}">Ver / imprimir DANFSe (PDF)</button><button class="btn" data-nf="xml" data-id="${esc(id)}">Baixar XML</button>` : ''}
+    ${n.situacao==='emitida'||n.situacao==='cancelada' ? `<button class="btn pri" data-nf="pdf" data-id="${esc(id)}">Baixar PDF</button><button class="btn" data-nf="xml" data-id="${esc(id)}">Baixar XML</button><button class="btn" data-nf="danfse" data-id="${esc(id)}">Ver / imprimir</button>` : ''}
     ${n.situacao!=='rejeitada' ? `<button class="btn" data-nf="consultar" data-id="${esc(id)}">Consultar no Emissor Nacional</button>` : ''}
     ${n.situacao==='rejeitada' && pode('financeiro','criar') ? `<button class="btn pri" data-nf="repetir" data-id="${esc(id)}">Emitir de novo</button>` : ''}
     ${n.situacao==='emitida' && n.ambiente==='producao' && pode('financeiro','criar') && !lancDe(id) ? `<button class="btn" data-nf="lancar" data-id="${esc(id)}">Lançar recebimento</button>` : ''}
@@ -161,6 +161,7 @@ function formEmitir(base){
       <label class="f">Informações complementares (opcional)<textarea name="infoCompl" rows="2" maxlength="2000">${esc(b.infoCompl||'')}</textarea></label></div>
     ${pode('financeiro','criar') ? `<div class="fs"><div class="checks"><label><input type="checkbox" name="lancar"${b.lancar===false?'':' checked'}> Lançar o recebimento no Financeiro (só para nota de produção)</label></div>
       <div class="g4"><label class="f">Vencimento<input type="date" name="venc" value="${esc(b.venc || hojeBR())}"></label><label class="f">Conta bancária<select name="conta">${(window.opts ? window.opts(C.contas||[], b.conta||'', 'Selecione') : '')}</select></label><label class="f s2">Categoria<select name="categoria">${(window.opts ? window.opts(C.categoriasRec||[], b.categoria||'', 'Selecione') : '')}</select></label></div></div>` : ''}
+    <div class="checks" style="margin:4px 0"><label><input type="checkbox" name="baixarAuto"${localStorage.getItem('nfse-baixar-auto')==='0'?'':' checked'}> Baixar o PDF e o XML assim que a nota for emitida</label></div>
     <div id="nfRes"></div>
     <div class="formfoot"><button type="button" class="btn" data-nf="fechar">Cancelar</button><button class="btn pri" type="submit" id="nfBtnEmitir">Emitir nota</button></div>
   </form>`);
@@ -171,7 +172,7 @@ function lerForm(f){
   return { ambiente: g('ambiente') || 'homologacao', confirmar: !!fd.get('confirmar'),
     tomador: { doc: so(g('t_doc')), nome: g('t_nome'), email: g('t_email'), fone: so(g('t_fone')), end },
     descricao: g('descricao'), valor: lerValor(g('valor')), competencia: g('competencia'), cTribNac: so(g('cTribNac')), pAliq: g('pAliq').replace(',', '.'), tpRetISSQN: g('tpRetISSQN'), infoCompl: g('infoCompl'),
-    lancar: !!fd.get('lancar'), venc: g('venc'), conta: g('conta'), categoria: g('categoria') };
+    baixarAuto: !!fd.get('baixarAuto'), lancar: !!fd.get('lancar'), venc: g('venc'), conta: g('conta'), categoria: g('categoria') };
 }
 async function emitir(f){
   if(NF.ocupado) return; const x = lerForm(f); const res = $('#nfRes');
@@ -187,6 +188,8 @@ async function emitir(f){
     if(x.lancar && r.id && x.ambiente==='producao') await lancar(r.id, { venc: x.venc, conta: x.conta, categoria: x.categoria }, true);
     aviso(`Nota ${r.numero_nfse ? 'nº ' + r.numero_nfse + ' ' : ''}emitida${x.ambiente==='homologacao' ? ' em homologação (teste)' : ''}.`);
     NF.f.amb = x.ambiente; verNota(r.id); redesenha();
+    localStorage.setItem('nfse-baixar-auto', x.baixarAuto ? '1' : '0');
+    if(r.id && x.baixarAuto){ await baixarXml(r.id); await baixarPdf(r.id); }
   } catch(err){
     if(res){ res.innerHTML = `<div class="nf-err">${msgErro(err)}</div>`; res.scrollIntoView({behavior:'smooth', block:'nearest'}); }
     if(err.dados && err.dados.id) carregar(true);
@@ -346,15 +349,15 @@ async function xmlDe(id){
 async function baixarXml(id){
   try { const n = NF.notas.find(x => x.id===id); const x = await xmlDe(id);
     const blob = new Blob([x.xml_nfse], {type:'application/xml'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `NFSe-${n.numero_nfse || n.numero_dps}-${n.chave || ''}.xml`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    a.download = nomeArq(n, 'xml'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
   catch(e){ aviso(e.message, true); }
 }
 function carregarQr(){ return window.qrcode ? Promise.resolve() : new Promise((ok, falha) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = ok; s.onerror = falha; document.head.appendChild(s); }); }
 const TRIB = { '1':'Operação tributável', '2':'Imunidade', '3':'Exportação de serviço', '4':'Não incidência' };
 const OPSN = { '1':'Não optante', '2':'Optante - MEI', '3':'Optante - ME/EPP' };
-async function danfse(id){
-  const n = NF.notas.find(x => x.id===id); let x;
-  try { x = await xmlDe(id); await carregarQr().catch(() => {}); } catch(e){ aviso(e.message, true); return; }
+async function danfseHtml(id){
+  const n = NF.notas.find(x => x.id===id);
+  const x = await xmlDe(id); await carregarQr().catch(() => {});
   const doc = new DOMParser().parseFromString(x.xml_nfse, 'application/xml');
   const q = (nome, raiz) => { const el = (raiz || doc).getElementsByTagNameNS('*', nome)[0]; return el ? el.textContent.trim() : ''; };
   const sec = nome => doc.getElementsByTagNameNS('*', nome)[0] || null;
@@ -400,8 +403,32 @@ async function danfse(id){
   <div class="sec"><h2>Valor total da NFS-e</h2><div class="g">${campo('Valor do serviço', r(q('vServ', vDps)))}${campo('Desconto incondicionado', r(q('vDescIncond', vDps)))}${campo('Retenções', r(q('vTotalRet', vNf)))}${campo('Valor líquido da NFS-e', `<span style="font-size:13px">${r(q('vLiq', vNf))}</span>`)}</div></div>
   <div class="sec"><h2>Informações complementares</h2><div class="desc">${o([q('xInfComp', dps), q('pTotTribSN', vDps) ? `Tributos aproximados (Lei 12.741/2012), Simples Nacional: ${p(q('pTotTribSN', vDps))}` : '', q('xOutInf', inf)].filter(Boolean).join('\n'))}</div></div>
   </div></body></html>`;
+  return html;
+}
+const nomeArq = (n, ext) => `NFSe-${n.numero_nfse || n.numero_dps}${n.ambiente==='homologacao' ? '-homologacao' : ''}-${(n.tomador_nome||'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').slice(0,40)}.${ext}`;
+async function danfse(id){
+  let html; try { html = await danfseHtml(id); } catch(e){ aviso(e.message, true); return; }
   const w = window.open('', '_blank'); if(!w){ aviso('O navegador bloqueou a janela. Permita pop-ups para este site.', true); return; }
   w.document.open(); w.document.write(html); w.document.close();
+}
+// PDF de verdade (arquivo), gerado no navegador a partir do mesmo DANFSe
+function carregarPdf(){ return window.html2pdf ? Promise.resolve() : new Promise((ok, falha) => { const s = document.createElement('script'); s.src = 'vendor/html2pdf.bundle.min.js'; s.onload = ok; s.onerror = () => falha(new Error('Não consegui carregar o gerador de PDF.')); document.head.appendChild(s); }); }
+async function baixarPdf(id){
+  const n = NF.notas.find(x => x.id===id); if(!n) return;
+  try {
+    const [html] = await Promise.all([danfseHtml(id), carregarPdf()]);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    // estilos do DANFSe só dentro do bloco (sem @page/@media e sem afetar a tela do CRM)
+    const css = (doc.querySelector('style') || {}).textContent || '';
+    const escopo = css.replace(/@page\{[^}]*\}/g, '').replace(/@media print\{[^{}]*\{[^}]*\}\}/g, '')
+      .replace(/(^|\})\s*([^{}@]+)\{/g, (m, fim, sel) => fim + sel.split(',').map(x => { x = x.trim(); return x==='body' ? '.dfse' : x==='*' ? '.dfse *' : '.dfse ' + x; }).join(',') + '{');
+    doc.querySelectorAll('.nao').forEach(e => e.remove());
+    const caixa = document.createElement('div'); caixa.style.cssText = 'position:fixed;left:-10000px;top:0;width:190mm;background:#fff';
+    caixa.innerHTML = `<style>${escopo}</style><div class="dfse">${doc.body.innerHTML}</div>`;
+    document.body.appendChild(caixa);
+    try { await window.html2pdf().set({ margin: 10, filename: nomeArq(n, 'pdf'), image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(caixa.querySelector('.dfse')).save(); }
+    finally { caixa.remove(); }
+  } catch(e){ aviso(e.message, true); }
 }
 
 /* ---------- eventos ---------- */
@@ -419,6 +446,7 @@ document.addEventListener('click', ev => {
   else if(a==='cancelar') formCancelar(id);
   else if(a==='danfse') danfse(id);
   else if(a==='xml') baixarXml(id);
+  else if(a==='pdf') baixarPdf(id);
   else if(a==='lancar') lancar(id).then(() => verNota(id));
   else if(a==='convenio') conferirConvenio();
 });
