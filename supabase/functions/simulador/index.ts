@@ -1,0 +1,159 @@
+// Supabase Edge Function: simulador de consignado INSS e SIAPE (OpenAI). Chamada pela tela, com o login do usuário.
+//   { acao:'ler', convenio:'INSS'|'SIAPE', arquivos:[{nome, tipo, base64}] }
+//       -> lê extrato de empréstimos / extrato de consignações / contracheque e devolve os dados em JSON
+//   { acao:'analisar', convenio, dados, resultados, objetivo?, atendente? }
+//       -> confere as regras da base de conhecimento Wisecred e escreve a mensagem para o cliente
+// Os cálculos (valor liberado, parcela, portabilidade) são feitos na tela, com as taxas cadastradas: a IA não inventa taxa.
+// Segredos: OPENAI_API_KEY (obrigatório), OPENAI_MODELO (opcional, padrão gpt-4.1-mini),
+//   SIMULADOR_CHAVE (chave AES da base de regras). A base de conhecimento fica cifrada em public/simulador/regras.bin
+//   (gzip + AES-GCM, 12 bytes de IV no começo) e só esta função consegue abrir.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const URL_SB = Deno.env.get("SUPABASE_URL")!;
+const OPENAI = "https://api.openai.com/v1";
+const MODELO = Deno.env.get("OPENAI_MODELO") ?? "gpt-4.1-mini";
+const MAX_BYTES = 18 * 1024 * 1024;
+const URL_REGRAS = Deno.env.get("SIMULADOR_REGRAS_URL") ?? "https://wisecred-crm.vercel.app/simulador/regras.bin";
+let REGRAS: Promise<Record<string, string>> | null = null;
+function regras(): Promise<Record<string, string>> {
+  if (REGRAS) return REGRAS;
+  REGRAS = (async () => {
+    const k = Deno.env.get("SIMULADOR_CHAVE"); if (!k) throw new Error("Falta o segredo SIMULADOR_CHAVE no Supabase.");
+    const r = await fetch(URL_REGRAS); if (!r.ok) throw new Error(`Não consegui baixar a base de regras (${r.status}).`);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const chave = await crypto.subtle.importKey("raw", Uint8Array.from(atob(k), (c) => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+    const z = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, chave, buf.slice(12));
+    const txt = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    return JSON.parse(txt);
+  })();
+  REGRAS.catch(() => { REGRAS = null; });
+  return REGRAS;
+}
+const resp = (corpo: unknown, status = 200) =>
+  new Response(JSON.stringify(corpo), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return resp({ erro: "Método não permitido" }, 405);
+  const chave = Deno.env.get("OPENAI_API_KEY");
+  if (!chave) return resp({ erro: "A IA ainda não foi ligada: falta o segredo OPENAI_API_KEY no Supabase." }, 400);
+  const usuario = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false },
+  });
+  // só quem está cadastrado e liberado no CRM
+  const { data: eu, error: eErr } = await usuario.rpc("meu_usuario");
+  if (eErr || !eu) return resp({ erro: "Acesso não liberado." }, 401);
+
+  let b: Record<string, any>;
+  try { b = await req.json(); } catch { return resp({ erro: "Dados inválidos" }, 400); }
+  const convenio = b.convenio === "SIAPE" ? "SIAPE" : "INSS";
+  try {
+    if (b.acao === "ler") return await ler(chave, convenio, b.arquivos);
+    if (b.acao === "analisar") return await analisar(chave, convenio, b);
+    return resp({ erro: "Ação inválida." }, 400);
+  } catch (e) {
+    return resp({ erro: String((e as Error).message ?? e) }, 502);
+  }
+});
+
+const CAMPOS = `{
+  "documentos": ["tipo de cada documento lido, ex.: 'Extrato de empréstimos (HISCON)', 'Extrato de consignações SouGov', 'Contracheque'"],
+  "nome": "", "cpf": "", "nascimento": "AAAA-MM-DD ou vazio", "idade": null,
+  "beneficio": "INSS: número do benefício (NB)", "especie": "INSS: código e nome da espécie, ex.: '41 - Aposentadoria por idade'",
+  "situacao_beneficio": "INSS: ex.: 'Ativo', 'Bloqueado para empréstimo'", "uf": "", "banco_pagamento": "banco/agência onde recebe",
+  "matricula": "SIAPE", "orgao": "SIAPE: órgão", "upag": "SIAPE: UPAG", "situacao_funcional": "SIAPE: ativo, aposentado, pensionista…",
+  "renda_bruta": null, "renda_liquida": null, "base_calculo_margem": null,
+  "margem_emprestimo": null, "margem_rmc": null, "margem_rcc": null,
+  "margem_emprestimo_usada": null,
+  "contratos": [{ "tipo": "emprestimo | rmc | rcc", "banco": "", "contrato": "", "parcela": null, "prazo_total": null,
+    "parcelas_pagas": null, "parcelas_restantes": null, "taxa_mensal": null, "saldo_devedor": null, "valor_emprestado": null,
+    "inicio_desconto": "AAAA-MM", "situacao": "Ativo / Suspenso / Excluído…" }],
+  "competencia": "mês/ano do documento", "observacoes": ["o que ficou ilegível, faltando ou chamou atenção"]
+}`;
+
+async function ler(chave: string, convenio: string, arquivos: any) {
+  if (!Array.isArray(arquivos) || !arquivos.length) return resp({ erro: "Anexe pelo menos um documento." }, 400);
+  let total = 0;
+  const partes: any[] = [{ type: "input_text", text:
+`Leia os documentos de um cliente de crédito consignado ${convenio === "INSS" ? "do INSS (aposentado/pensionista)" : "SIAPE (servidor público federal)"}
+e devolva SOMENTE um JSON com estes campos (use null ou "" quando o documento não trouxer o dado; nunca invente):
+${CAMPOS}
+Regras de leitura:
+- Valores em reais como número (ex.: 1234.56). Taxas em % ao mês como número (ex.: 1.85).
+- Margens: use o valor DISPONÍVEL que o documento mostra (no HISCON/extrato do INSS: "margem consignável disponível" para empréstimo, RMC e RCC; no SouGov: margem disponível de empréstimo 35%, cartão de crédito 5% e cartão benefício 5%). Se só houver contracheque, deixe as margens null e preencha renda_bruta, renda_liquida e base_calculo_margem.
+- Liste em "contratos" só os descontos de consignado (empréstimos e cartões), cada um uma vez, com os dados que aparecem. Calcule parcelas_restantes = prazo_total - parcelas_pagas quando der.
+- Se houver mais de um documento, junte as informações num só JSON.` }];
+  for (const a of arquivos.slice(0, 6)) {
+    const b64 = String(a?.base64 ?? "").replace(/^data:[^,]*,/, "");
+    total += b64.length * 0.75;
+    if (total > MAX_BYTES) return resp({ erro: "Os arquivos passam de 18 MB. Mande menos páginas ou fotos menores." }, 400);
+    const tipo = String(a?.tipo ?? "");
+    if (tipo === "application/pdf") partes.push({ type: "input_file", filename: String(a.nome || "documento.pdf").slice(0, 80), file_data: `data:application/pdf;base64,${b64}` });
+    else if (/^image\/(png|jpeg|jpg|webp|gif)$/.test(tipo)) partes.push({ type: "input_image", image_url: `data:${tipo};base64,${b64}`, detail: "high" });
+    else return resp({ erro: `Formato não aceito: ${a?.nome || tipo}. Use PDF, JPG ou PNG.` }, 400);
+  }
+  const r = await fetch(`${OPENAI}/responses`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: MODELO, temperature: 0, max_output_tokens: 4000, text: { format: { type: "json_object" } },
+      input: [{ role: "user", content: partes }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message ? `OpenAI: ${j.error.message}` : `OpenAI respondeu ${r.status}`);
+  const txt = saida(j);
+  let dados: any;
+  try { dados = JSON.parse(txt); } catch { throw new Error("A IA não devolveu os dados no formato esperado. Tente de novo."); }
+  return resp({ dados });
+}
+
+async function analisar(chave: string, convenio: string, b: Record<string, any>) {
+  const { BASE_DATA, REGRAS_GERAIS, REGRAS_INSS, REGRAS_SIAPE } = await regras();
+  const base = convenio === "INSS" ? REGRAS_INSS : REGRAS_SIAPE;
+  const sistema = `Você é o analista de crédito consignado da Wisecred Soluções Financeiras (correspondente bancário).
+Responda em português do Brasil. Use SOMENTE a base de conhecimento abaixo (${BASE_DATA}) e os números calculados pela tela.
+Nunca invente taxa, coeficiente, banco, prazo ou regra que não esteja na base ou nos dados. Se a base não cobre algo, diga "conferir com a promotora".
+Não refaça as contas: os valores liberados, parcelas, saldos e trocos já vêm calculados com as taxas cadastradas pela empresa.
+
+=== BASE DE CONHECIMENTO ${convenio} ===
+${base}
+
+=== SIMULAÇÃO E ATENDIMENTO NO WHATSAPP ===
+${REGRAS_GERAIS}`;
+  const pedido = `Dados do cliente (lidos dos documentos e conferidos pelo atendente):
+${JSON.stringify(b.dados ?? {}, null, 1).slice(0, 12000)}
+
+Opções calculadas pela tela (com as tabelas cadastradas):
+${JSON.stringify(b.resultados ?? {}, null, 1).slice(0, 12000)}
+${b.objetivo ? `\nObjetivo do cliente / observação do atendente: ${String(b.objetivo).slice(0, 500)}` : ""}
+
+Devolva SOMENTE um JSON:
+{
+ "alertas": [{"nivel": "bloqueio | atencao | ok", "texto": "regra que se aplica a este cliente (idade × prazo do banco, espécie/vínculo atendido, margem, parcelas pagas para portabilidade, anuência, bancos suspensos…)", "fonte": "arquivo/artigo da base ou informativo"}],
+ "melhor_opcao": "qual opção calculada indicar e por quê, em até 3 linhas (ou o que falta para simular)",
+ "faltando": ["dados ou documentos que faltam para fechar com segurança"],
+ "mensagem_cliente": "mensagem pronta para o WhatsApp, no padrão de atendimento da Wisecred: curta, sem markdown, com valor liberado, parcela e prazo da opção indicada (use os números calculados), ligada ao objetivo e com o próximo passo. Se os dados forem estimados, diga que é valor estimado a confirmar."
+}
+No máximo 8 alertas, só os que valem para este cliente.`;
+  const r = await fetch(`${OPENAI}/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: MODELO, temperature: 0.2, max_tokens: 1800, response_format: { type: "json_object" },
+      messages: [{ role: "system", content: sistema }, { role: "user", content: pedido }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message ? `OpenAI: ${j.error.message}` : `OpenAI respondeu ${r.status}`);
+  let out: any;
+  try { out = JSON.parse(j.choices?.[0]?.message?.content ?? ""); } catch { throw new Error("A IA não devolveu a análise no formato esperado. Tente de novo."); }
+  return resp({ analise: out, base: BASE_DATA });
+}
+
+function saida(j: any): string {
+  if (typeof j?.output_text === "string" && j.output_text) return j.output_text;
+  for (const o of j?.output ?? []) for (const c of o?.content ?? []) if (c?.type === "output_text" && c.text) return c.text;
+  return "";
+}
