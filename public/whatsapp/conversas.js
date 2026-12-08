@@ -9,7 +9,10 @@ const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:nul
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
-  ia:{ sugerindo:false, resumo:{}, transcrevendo:{} },
+  ia:{ sugerindo:false, resumo:{}, transcrevendo:{}, copiloto:null },
+  cfg:null, deps:[], presenca:[], tarefas:[], recados:[], resp:{}, busca:{}, emoji:false, reagir:null, vel:1, fDep:'', ordFunil:'msg',
+  som: (() => { try { return localStorage.getItem('wa-som') !== '0'; } catch(_){ return true; } })(),
+  meuStatus: (() => { try { return localStorage.getItem('wa-status') || 'online'; } catch(_){ return 'online'; } })(),
   disp:{ lista:null, resumo:{}, itens:{}, novo:null, modelos:null, criar:null, carregando:false, erro:'' } };
 
 const esc = v => (window.h ? window.h(v) : String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
@@ -34,7 +37,7 @@ async function carregar(){
     const [ct, cv, tp] = await Promise.all([
       sb.from('wa_contas').select('id,empresa_id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome'),
       sb.from('wa_conversas').select('*').order('ultima_msg_em', {ascending:false, nullsFirst:false}).limit(300),
-      sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome'),
+      sb.from('wa_templates').select('*').eq('status','APPROVED').order('nome'),
     ]);
     for(const r of [ct,cv,tp]) if(r.error) throw r.error;
     WA.contas = ct.data; WA.conversas = cv.data; WA.templates = tp.data; WA.carregado = true;
@@ -57,13 +60,30 @@ async function carregarListas(){
   ]);
   if(!mo.error) WA.motivos = mo.data; WA.temArq = !aq.error; if(!aq.error) WA.arquivos = aq.data || []; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
+  await carregarMais();
+}
+// Funções novas (07/12): configuração, departamentos, online, tarefas e recados. Sem o SQL novo, a tela segue sem elas.
+async function carregarMais(){
+  const [cf, dp, pr, tf, rc] = await Promise.all([
+    sb.from('wa_config').select('*').maybeSingle(),
+    sb.from('wa_departamentos').select('*').order('ordem').order('nome'),
+    sb.from('wa_presenca').select('*'),
+    sb.from('wa_tarefas').select('*').is('feita_em', null).order('prazo', { nullsFirst:false }).limit(500),
+    sb.from('wa_recados').select('*').order('criado_em', { ascending:false }).limit(150),
+  ]);
+  WA.temCfg = !cf.error; WA.cfg = cf.error ? null : (cf.data || cfgPadrao());
+  if(!dp.error) WA.deps = dp.data || []; if(!pr.error) WA.presenca = pr.data || [];
+  WA.temTarefas = !tf.error; if(!tf.error) WA.tarefas = tf.data || [];
+  WA.temRecados = !rc.error; if(!rc.error) WA.recados = (rc.data || []).reverse();
 }
 function assinar(){
   if(WA.canal || !sb.channel) return;
   WA.canal = sb.channel('wa-tela')
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_conversas'}, ({new:n, eventType}) => {
       if(eventType === 'DELETE') return;
-      const i = WA.conversas.findIndex(c => c.id === n.id); if(i >= 0) WA.conversas[i] = n; else WA.conversas.unshift(n);
+      const i = WA.conversas.findIndex(c => c.id === n.id); const ant = i >= 0 ? WA.conversas[i] : null;
+      if(i >= 0) WA.conversas[i] = n; else WA.conversas.unshift(n);
+      if(n.ultima_entrada_em && (!ant || (ant.ultima_entrada_em || '') < n.ultima_entrada_em)) notificar(n);
       WA.conversas.sort((a,b) => (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''));
       if(n.id === WA.sel && n.nao_lidas > 0 && document.hasFocus()) sb.rpc('wa_marcar_lida', {p_conversa:n.id}).then(() => {});
       redesenha();
@@ -82,9 +102,15 @@ function assinar(){
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_retornos'}, () => { clearTimeout(WA._tr); WA._tr = setTimeout(recarregarRetornos, 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_arquivos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_programadas'}, () => { clearTimeout(WA._tp); WA._tp = setTimeout(recarregarProgramadas, 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_tarefas'}, () => { clearTimeout(WA._tt); WA._tt = setTimeout(recarregarTarefas, 300); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_presenca'}, ({new:n}) => { if(!n || !n.login) return; const i = WA.presenca.findIndex(p => p.login === n.login); if(i >= 0) WA.presenca[i] = n; else WA.presenca.push(n); clearTimeout(WA._tpr); WA._tpr = setTimeout(redesenha, 800); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'wa_departamentos'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
+    .on('postgres_changes', {event:'INSERT', schema:'public', table:'wa_recados'}, ({new:r}) => { if(WA.recados.some(x => x.id === r.id)) return; if(r.para && r.para !== eu() && r.de !== eu()) return;
+      WA.recados.push(r); if(r.de !== eu()){ aviso(`💬 Recado de ${nomeLogin(r.de)}: ${r.texto.slice(0, 80)}`); bip(); if(WA.modo === 'recados') sb.rpc('wa_recados_lidos').then(() => {}); } redesenha(); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_disparos'}, () => { if(WA.modo !== 'disp' || WA.disp.novo || WA.disp.criar) return; clearTimeout(WA._td); WA._td = setTimeout(carregarDisp, 800); })
     .subscribe();
-  if(!WA._relogio) WA._relogio = setInterval(avisarRetornos, 60e3);
+  if(!WA._relogio) WA._relogio = setInterval(() => { avisarRetornos(); avisarTarefas(); }, 60e3);
+  if(!WA._presenca && WA.temCfg){ const marcar = () => sb.rpc('wa_presenca_marcar', { p_status: WA.meuStatus }).then(() => {}); marcar(); WA._presenca = setInterval(marcar, 60e3); }
   setTimeout(avisarRetornos, 3000);
 }
 async function abrir(id){
@@ -118,7 +144,7 @@ async function atualizar(id, campos){
 }
 
 /* ---------- tela ---------- */
-const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['esperando','Cliente esperando'],['fixadas','Fixadas'],['retornos','Retornos'],['encerradas','Encerradas']];
+const filtros = [['todas','Todas'],['minhas','Minhas'],['fila','Sem atendente'],['naolidas','Não lidas'],['esperando','Cliente esperando'],['fixadas','Fixadas'],['retornos','Retornos'],['potenciais','Potenciais'],['encerradas','Encerradas'],['bloqueados','Bloqueados']];
 // Cliente esperando = a última mensagem da conversa foi dele (ninguém respondeu ainda)
 const esperando = c => c.status !== 'encerrada' && !!c.ultima_entrada_em && (!c.ultima_msg_em || new Date(c.ultima_entrada_em).getTime() >= new Date(c.ultima_msg_em).getTime() - 1000);
 const fixada = c => (c.fixada_por||[]).includes(eu());
@@ -127,8 +153,13 @@ const vencido = r => new Date(r.quando).getTime() <= Date.now();
 function listaFiltrada(funil){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
   return WA.conversas.filter(c => {
+    if(WA.filtro === 'bloqueados') return !!c.bloqueado_em && (!q || nomeConv(c).toLowerCase().includes(q) || (qd && c.wa_id.includes(qd)));
+    if(c.bloqueado_em) return false;
     if(funil){ if(c.status === 'encerrada' && (etapaDe(c)||{}).tipo === 'aberto') return false; }
     else if(WA.filtro === 'encerradas' ? c.status !== 'encerrada' : c.status === 'encerrada') return false;
+    // Potenciais: ainda no menu de triagem ou com o robô, sem atendente
+    if(WA.filtro === 'potenciais' && (c.atendente || !((c.triagem_em && !c.departamento_id) || c.ia_respostas > 0))) return false;
+    if(WA.fDep && c.departamento_id !== WA.fDep) return false;
     if(WA.filtro === 'minhas' && c.atendente !== eu()) return false;
     if(WA.filtro === 'fila' && c.atendente) return false;
     if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
@@ -148,16 +179,21 @@ window.vConversas = function(){
   if(!WA.contas.length) return souMaster()
     ? `${CSS}<div class="head"><div><h1>Conversas</h1><p>Cadastre o número de WhatsApp da empresa para começar.</p></div></div><div class="wa wa-so"><section class="wa-chat">${telaConfig()}</section></div>`
     : `<div class="head"><div><h1>Conversas</h1><p>Nenhum número de WhatsApp ligado a esta empresa ainda. Peça ao master para configurar.</p></div></div>`;
+  if(foraDoAcesso()) return `<div class="head"><div><h1>Conversas</h1><p>Fora do seu horário de acesso ao atendimento. Fale com o gestor se precisar entrar agora.</p></div></div>`;
   if(WA.sug) requestAnimationFrame(desenharSug);
   requestAnimationFrame(carregarImgs);
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
-  ${WA.modo === 'disp' && !WA.cad && !WA.config ? telaDisp() : WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
+    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+  <div class="wa-barra-eu">${WA.temCfg ? `<span class="wa-eu">${ponto(eu())}<select data-wa-status aria-label="Meu status">${[['online','Online'],['ausente','Ausente']].map(([k,t]) => `<option value="${k}"${WA.meuStatus===k?' selected':''}>${t}</option>`).join('')}</select></span>` : ''}
+    <button class="btn ic${WA.som ? ' on' : ''}" data-act="wa-som" title="${WA.som ? 'Desligar' : 'Ligar'} som e aviso de mensagem nova">${WA.som ? '🔔' : '🔕'}</button>
+    ${WA.equipe.length && WA.temCfg ? `<span class="wa-online">${WA.equipe.filter(p => statusDe(p.login) !== 'offline').map(p => `<span>${ponto(p.login)}${esc(p.nome.split(' ')[0])}</span>`).join('') || '<small>Ninguém online</small>'}</span>` : ''}</div>
+  ${WA.modo === 'tarefas' && !WA.cad && !WA.config ? telaTarefas() : WA.modo === 'recados' && !WA.cad && !WA.config ? telaRecados() : WA.modo === 'disp' && !WA.cad && !WA.config ? telaDisp() : WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
+      ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
     <section class="wa-chat">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : telaPainel()}</section>
@@ -168,6 +204,12 @@ window.vConversas = function(){
 const dinheiro = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', {style:'currency', currency:'BRL', maximumFractionDigits:0});
 const etapaDe = c => WA.etapas.find(e => e.id === c.etapa_id) || WA.etapas[0];
 const diasNa = c => { const d = Math.floor((Date.now() - new Date(c.etapa_desde || c.criado_em).getTime()) / 864e5); return !isFinite(d) ? '—' : d < 1 ? 'hoje' : d + 'd'; };
+const ORD_FUNIL = [['msg','última mensagem'],['criacao','mais novos'],['valor','maior valor'],['tempo','mais tempo parado']];
+const ordenarFunil = (a, b) => { const o = WA.ordFunil || 'msg';
+  if(o === 'criacao') return (b.criado_em||'').localeCompare(a.criado_em||'');
+  if(o === 'valor') return (Number(b.valor_estimado)||0) - (Number(a.valor_estimado)||0);
+  if(o === 'tempo') return (a.etapa_desde || a.criado_em || '').localeCompare(b.etapa_desde || b.criado_em || '');
+  return (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''); };
 function telaFunil(){
   const tipoEt = Object.fromEntries(WA.etapas.map(e => [e.id, e.tipo]));
   const cards = listaFiltrada(true);
@@ -177,8 +219,10 @@ function telaFunil(){
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas').map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
+      ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
+      <select class="wa-ftag" data-wa-ordf aria-label="Ordenar cartões">${ORD_FUNIL.map(([k,t]) => `<option value="${k}"${(WA.ordFunil||'msg')===k?' selected':''}>Ordenar: ${t}</option>`).join('')}</select>
       <small class="wa-nota">Arraste o cartão para mudar de etapa. Clique para abrir a conversa numa janela.</small></div>
-  <div class="wa-quadro">${WA.etapas.map(e => { const cs = porEtapa[e.id].sort((a,b) => (b.ultima_msg_em||'').localeCompare(a.ultima_msg_em||''));
+  <div class="wa-quadro">${WA.etapas.map(e => { const cs = porEtapa[e.id].sort(ordenarFunil);
     const soma = cs.reduce((t,c) => t + (Number(c.valor_estimado)||0), 0);
     return `<section class="wa-col" data-coluna="${e.id}" style="--cor:${e.cor}">
       <header><span class="n">${cs.length}</span><b title="${esc(e.nome)}">${esc(e.nome)}</b>${e.tipo !== 'aberto' ? `<em class="${e.tipo}">${e.tipo === 'ganho' ? 'ganho' : 'perdido'}</em>` : ''}${soma ? `<small>${dinheiro(soma)}</small>` : ''}</header>
@@ -206,13 +250,14 @@ function barraFunil(c){
   const e = etapaDe(c);
   return `<div class="wa-funilbar"><label>Etapa<select data-wa-etapa>${WA.etapas.map(x => `<option value="${x.id}"${x.id===(e&&e.id)?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
     <label>Valor estimado<input data-wa-valor inputmode="decimal" placeholder="R$ 0" value="${c.valor_estimado != null ? esc(Number(c.valor_estimado).toLocaleString('pt-BR')) : ''}"></label>
+    ${'valor_recorrente' in c ? `<label>Valor recorrente<input data-wa-vrec inputmode="decimal" placeholder="R$ 0/mês" value="${c.valor_recorrente != null ? esc(Number(c.valor_recorrente).toLocaleString('pt-BR')) : ''}"></label>` : ''}
     <label>Qualificação<select data-wa-qualif><option value="">—</option><option value="qualificado"${c.qualificacao==='qualificado'?' selected':''}>Qualificado</option><option value="desqualificado"${c.qualificacao==='desqualificado'?' selected':''}>Desqualificado</option></select></label>
     <small>há ${diasNa(c).replace('hoje','menos de 1 dia')} nesta etapa</small></div>`;
 }
 
 const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
   <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
-  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
+  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${depDe(c) || c.origem ? `<small class="wa-dep-l">${depDe(c) ? `<i style="background:${esc(depDe(c).cor)}"></i>${esc(depDe(c).nome)}` : ''}${c.origem ? ' 📣 anúncio' : ''}</small>` : ''}${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
   <span class="mt"><small${esperando(c) ? ' class="esp" title="Cliente esperando resposta"' : ''}>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
 
 function telaChat(){
@@ -221,45 +266,60 @@ function telaChat(){
   const props = Object.values(st().propostas || {}).filter(p => c.cliente_id && p.clienteId === c.cliente_id);
   const aberta = janelaAberta(c);
   return `<header class="wa-topo">
-      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}</small></div>
+      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}${c.protocolo ? ' · Protocolo ' + esc(c.protocolo) : ''}</small></div>
       <div class="wa-acoes">
+        <button class="btn ic${WA.busca[c.id] != null ? ' on' : ''}" data-act="wa-busca" title="Buscar nesta conversa" aria-label="Buscar nesta conversa">🔍</button>
+        ${WA.deps.length ? `<select data-wa-dep aria-label="Departamento"><option value="">Sem departamento</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===c.departamento_id?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
         ${WA.temFila ? `<button class="btn ic${fixada(c)?' on':''}" data-act="wa-fixar" title="${fixada(c)?'Desafixar':'Fixar no topo da lista'}" aria-label="${fixada(c)?'Desafixar':'Fixar'}">📌</button>
         <button class="btn ic" data-act="wa-naolida" title="Marca como não lida e fecha a conversa">● Não lida</button>
         <button class="btn ic" data-act="wa-acao" data-v="retorno" title="Agendar retorno" aria-label="Agendar retorno">⏰</button>` : ''}
-        ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button>`
-              : `<button class="btn" data-act="wa-ligar-cliente">Ligar a um cliente</button>`}
+        ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button><button class="btn ic" data-act="wa-acao" data-v="cliente" title="Trocar ou desligar o cliente" aria-label="Trocar cliente">🔗</button>`
+              : `<button class="btn" data-act="wa-acao" data-v="cliente">Ligar a um cliente</button>`}
         ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
         ${c.atendente === eu() ? '' : `<button class="btn" data-act="wa-assumir">${c.atendente ? 'Transferir para mim' : 'Assumir'}</button>`}
         ${WA.equipe.length ? `<button class="btn" data-act="wa-acao" data-v="transferir">Transferir</button>` : ''}
-        ${c.status === 'encerrada' ? `<button class="btn" data-act="wa-status" data-v="aberta">Reabrir</button>` : (WA.motivos.length ? `<button class="btn" data-act="wa-acao" data-v="encerrar">Encerrar</button>` : `<button class="btn" data-act="wa-status" data-v="encerrada">Encerrar</button>`)}
+        ${'bloqueado_em' in c && !c.bloqueado_em ? `<button class="btn ic" data-act="wa-acao" data-v="bloquear" title="Bloquear contato" aria-label="Bloquear contato">🚫</button>` : ''}
+        ${c.bloqueado_em ? '' : c.status === 'encerrada' ? `<button class="btn" data-act="wa-status" data-v="aberta">Reabrir</button>` : (WA.motivos.length ? `<button class="btn" data-act="wa-acao" data-v="encerrar">Encerrar</button>` : `<button class="btn" data-act="wa-status" data-v="encerrada">Encerrar</button>`)}
       </div></header>
+    ${c.bloqueado_em ? `<div class="wa-faixa ruim wa-faixa-rt"><span>🚫 Contato bloqueado por ${esc(nomeLogin(c.bloqueado_por))} em ${quando(c.bloqueado_em)}: <b>${esc(c.bloqueio_motivo || '')}</b></span><span><button class="lnk" data-act="wa-desbloquear">Desbloquear</button></span></div>` : ''}
+    ${c.origem ? `<div class="wa-faixa cinza">📣 Veio de anúncio${c.origem.headline ? ': <b>' + esc(c.origem.headline) + '</b>' : ''}${c.origem.source_url ? ` · <a href="${esc(c.origem.source_url)}" target="_blank" rel="noopener">ver anúncio</a>` : ''}</div>` : ''}
     ${barraEtiquetas(c)}
     ${barraFunil(c)}
+    ${proximasAtividades(c, cli)}
+    ${WA.busca[c.id] != null ? `<div class="wa-buscabar"><input type="search" data-wa-busca value="${esc(WA.busca[c.id])}" placeholder="Buscar palavras nesta conversa"><small>${WA.busca[c.id].trim().length > 1 ? (WA.msgs[c.id]||[]).filter(m => achou(m, WA.busca[c.id])).length + ' encontradas' : ''}</small><button class="lnk" data-act="wa-busca">Fechar</button></div>` : ''}
     ${retornosDe(c.id).map(r => `<div class="wa-faixa ${vencido(r)?'ruim':'cinza'} wa-faixa-rt"><span>⏰ Retorno ${vencido(r)?'vencido desde':'em'} <b>${quando(r.quando)}</b> para ${esc(nomeLogin(r.dono))}${r.texto ? ': ' + esc(r.texto) : ''}</span>
       <span><button class="lnk" data-act="wa-rt-feito" data-id="${r.id}">Feito</button> · <button class="lnk" data-act="wa-rt-apagar" data-id="${r.id}">Apagar</button></span></div>`).join('')}
     ${c.optout_em ? `<div class="wa-faixa ruim">O cliente pediu para não receber mensagens em ${new Date(c.optout_em).toLocaleDateString('pt-BR')}. Envio bloqueado. <button class="lnk" data-act="wa-optin">Cliente pediu para voltar</button></div>` : ''}
     ${c.status === 'encerrada' && c.motivo_encerramento ? `<div class="wa-faixa cinza">Encerrada${c.encerrada_em ? ' em ' + new Date(c.encerrada_em).toLocaleDateString('pt-BR') : ''}${c.encerrada_por ? ' por ' + esc(c.encerrada_por.split('@')[0]) : ''}. Motivo: <b>${esc(c.motivo_encerramento)}</b></div>` : ''}
     ${progDe(c.id).map(faixaProg).join('')}
     <div class="wa-msgs">${!msgs ? '<p class="wa-vazio">Carregando…</p>' : linhaDoTempo(c.id) || '<p class="wa-vazio">Sem mensagens.</p>'}</div>
-    <footer class="wa-rodape">${WA.acao ? painelAcao(c) : `${c.optout_em ? '' : aberta ? `
+    <footer class="wa-rodape">${WA.acao ? painelAcao(c) : `${c.optout_em || c.bloqueado_em ? '' : aberta ? `
       <div class="wa-janela">Janela de conversa aberta por mais ${restaJanela(c)}</div>
+      ${WA.resp[c.id] ? `<div class="wa-anexo wa-citando">↩ Respondendo a: <b>${esc(resumoMsg(WA.resp[c.id]))}</b><button class="lnk" data-act="wa-resp-tirar">Tirar</button></div>` : ''}
+      ${painelEmoji()}
       ${WA.grav && WA.grav.conversa === c.id ? `<div class="wa-anexo wa-grav"><span class="rec">●</span> Gravando <b data-wa-rec-t>${fmtSeg(WA.grav.seg)}</b><button class="btn" data-act="wa-grav-cancelar">Cancelar</button><button class="btn pri" data-act="wa-grav-enviar">Parar e enviar</button></div>` : ''}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
       ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
+      <button class="btn wa-raio${WA.emoji ? ' on' : ''}" data-act="wa-emoji" title="Emojis" aria-label="Emojis">😊</button>
+      ${WA.temCfg ? `<button class="btn wa-raio" data-act="wa-acao" data-v="contato" title="Enviar contato" aria-label="Enviar contato">👤</button><button class="btn wa-raio" data-act="wa-acao" data-v="botoes" title="Mensagem com botões" aria-label="Mensagem com botões">☰</button>` : ''}
       <button class="btn wa-raio" data-act="wa-ia-sugerir" title="Sugerir resposta com IA (você revisa antes de enviar)" aria-label="Sugerir resposta com IA"${WA.ia.sugerindo ? ' disabled' : ''}>${WA.ia.sugerindo ? '…' : '✨'}</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
       <button class="btn pri" data-act="wa-enviar"${WA.enviando?' disabled':''}>Enviar</button></div>` : `
       <div class="wa-faixa">Passaram 24h desde a última mensagem do cliente. Pela regra da Meta, só dá para retomar com um modelo aprovado.</div>
       ${formModelo(c.conta_id)}`}
-      <div class="wa-lnks"><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button><button class="lnk wa-lnk-nota" data-act="wa-ia-resumo">✨ Resumo da conversa</button>${WA.temProg && !c.optout_em ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="programar">🕓 Programar mensagem</button>` : ''}</div>`}</footer>`;
+      <div class="wa-lnks"><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="nota">📝 Nota interna (o cliente não vê)</button><button class="lnk wa-lnk-nota" data-act="wa-ia-resumo">✨ Resumo da conversa</button><button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="copiloto">✨ Copiloto</button>${WA.temTarefas ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="cartao">📋 Tarefas, produtos e histórico${tarefasDe(c.id).length ? ` (${tarefasDe(c.id).length})` : ''}</button>` : ''}${WA.temProg && !c.optout_em ? `<button class="lnk wa-lnk-nota" data-act="wa-acao" data-v="programar">🕓 Programar mensagem</button>` : ''}</div>`}</footer>`;
 }
 
 /* ---------- notas internas, transferir e encerrar ---------- */
+const semAcento = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const achou = (m, q) => { q = semAcento(q).trim(); return q.length > 1 && semAcento(textoMsg(m) + ' ' + ((m.midia||{}).nome||'') + ' ' + ((m.midia||{}).transcricao||'')).includes(q); };
 function linhaDoTempo(id){
-  const itens = (WA.msgs[id]||[]).map(m => ({ t:m.criado_em, h:balao(m) }))
-    .concat((WA.notas[id]||[]).map(n => ({ t:n.criado_em, h:balaoNota(n) })));
+  const q = WA.busca[id], rs = reacoesDe(id);
+  const ms = (WA.msgs[id]||[]).filter(m => m.tipo !== 'reaction').filter(m => !q || q.trim().length < 2 || achou(m, q));
+  const itens = ms.map(m => ({ t:m.criado_em, h:balao(m, rs, id) }))
+    .concat(q && q.trim().length > 1 ? [] : (WA.notas[id]||[]).map(n => ({ t:n.criado_em, h:balaoNota(n) })));
   return itens.sort((a,b) => (a.t||'').localeCompare(b.t||'')).map(x => x.h).join('');
 }
 const quando = iso => new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -279,9 +339,17 @@ function painelAcao(c){
   if(WA.acao === 'encerrar') return `<div class="wa-painel"><b>Encerrar conversa</b>
     <label>Motivo<select data-wa-f="motivo"><option value="">Escolha…</option>${WA.motivos.map(m => `<option${f.motivo===m.nome?' selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Observação (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: pedir extrato atualizado em março"></label>
+    ${c.cliente_id && st().clientes && st().clientes[c.cliente_id] && typeof gravar === 'function' ? blocoAtendCrm(c) : ''}
     ${janelaAberta(c) && !c.optout_em ? `<label class="wa-chk"><input type="checkbox" data-wa-aval${f.aval !== false ? ' checked' : ''}> Pedir nota de 0 a 10 ao cliente</label><small>Vai a mensagem: "${esc(preencher(TEXTO_AVAL))}"</small>` : ''}
     <div class="wa-acoes"><button class="btn pri" data-act="wa-encerrar">Encerrar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
   if(WA.acao === 'programar') return painelProgramar(c);
+  if(WA.acao === 'contato') return painelContato(c);
+  if(WA.acao === 'botoes') return painelBotoes();
+  if(WA.acao === 'encaminhar') return painelEncaminhar();
+  if(WA.acao === 'bloquear') return painelBloquear(c);
+  if(WA.acao === 'cliente') return painelCliente(c);
+  if(WA.acao === 'copiloto') return painelCopiloto();
+  if(WA.acao === 'cartao') return painelCartao(c);
   if(WA.acao === 'resumo'){ const r = WA.ia.resumo[c.id];
     return `<div class="wa-painel nota"><b>✨ Resumo da conversa</b><small>Feito pela IA com as últimas mensagens e notas. Confira antes de usar.</small>
     ${r == null ? '<p class="prev">Resumindo…</p>' : `<textarea rows="6" data-wa-resumo>${esc(r)}</textarea>`}
@@ -305,14 +373,14 @@ const faixaProg = p => p.status === 'falhou'
       ${p.status === 'pendente' ? `<span><button class="lnk" data-act="wa-pg-apagar" data-id="${p.id}">Cancelar</button></span>` : ''}</div>`;
 function painelProgramar(c){
   const f = WA.form; if(!f.quando) f.quando = amanha9(); if(!f.ptipo) f.ptipo = 'text';
-  const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === c.conta_id);
+  const tps = WA.templates.filter(t => t.ativo !== false && (!t.conta_id || t.conta_id === c.conta_id));
   const t = tps.find(x => x.id === f.ptpl) || tps[0]; const n = t ? ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length : 0;
   const fecha = c.ultima_entrada_em ? new Date(new Date(c.ultima_entrada_em).getTime() + 24*3600e3) : null;
   const q = new Date(f.quando); const foraJanela = f.ptipo === 'text' && (!fecha || q > fecha);
   return `<div class="wa-painel"><b>Programar mensagem</b><small>Sai sozinha na data e hora escolhidas, em nome de quem programou.</small>
     <label>Quando<input type="datetime-local" data-wa-f="quando" data-wa-redraw value="${esc(f.quando)}"></label>
     <label>Tipo<select data-wa-f="ptipo"><option value="text"${f.ptipo==='text'?' selected':''}>Texto livre</option>${tps.length ? `<option value="template"${f.ptipo==='template'?' selected':''}>Modelo aprovado</option>` : ''}</select></label>
-    ${f.ptipo === 'template' && t ? `<label>Modelo<select data-wa-f="ptpl">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
+    ${f.ptipo === 'template' && t ? `<label>Modelo<select data-wa-f="ptpl">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.descricao || x.nome)}</option>`).join('')}</select></label>
       <p class="prev">${esc(t.corpo||'')}</p>
       ${Array.from({length:n}, (_,i) => `<input placeholder="Variável {{${i+1}}}" data-wa-f="pv${i}" value="${esc(f['pv'+i]||'')}">`).join('')}`
     : `<textarea rows="3" data-wa-f="ptexto" placeholder="Escreva a mensagem">${esc(f.ptexto||'')}</textarea>
@@ -348,7 +416,9 @@ function periodoRel(){
 }
 async function carregarRel(){
   const [de, ate] = periodoRel(); WA.rel.carregando = true; redesenha();
-  const r = await sb.rpc('wa_relatorio', { p_de:de.toISOString(), p_ate:ate.toISOString() });
+  const par = { p_de:de.toISOString(), p_ate:ate.toISOString() };
+  const [r, x] = await Promise.all([sb.rpc('wa_relatorio', par), sb.rpc('wa_relatorio_extra', par)]);
+  WA.rel.extra = x.error ? null : x.data;
   WA.rel.carregando = false; if(r.error){ WA.rel.dados = null; WA.rel.erro = /function|does not exist/i.test(r.error.message) ? 'Os relatórios ainda não foram ligados no banco.' : r.error.message; }
   else { WA.rel.dados = r.data; WA.rel.erro = ''; } redesenha();
 }
@@ -361,7 +431,7 @@ function telaRel(){
   const num = (v, t, dica) => `<div class="wa-num"${dica ? ` title="${esc(dica)}"` : ''}><b>${v}</b><small>${t}</small></div>`;
   return `<div class="wa-rel">
     <div class="wa-filtros wa-rel-per">${per.map(([k,t]) => `<button class="${r.per===k?'on':''}" data-act="wa-rel-per" data-v="${k}">${t}</button>`).join('')}
-      ${r.per === 'outro' ? `<input type="date" data-wa-rel="de" value="${esc(r.de)}" aria-label="De"><input type="date" data-wa-rel="ate" value="${esc(r.ate)}" aria-label="Até"><button class="btn pri" data-act="wa-rel-ir">Ver</button>` : ''}</div>
+      ${r.per === 'outro' ? `<input type="date" data-wa-rel="de" value="${esc(r.de)}" aria-label="De"><input type="date" data-wa-rel="ate" value="${esc(r.ate)}" aria-label="Até"><button class="btn pri" data-act="wa-rel-ir">Ver</button>` : ''}${d ? `<button class="btn" data-act="wa-rel-excel" title="Baixa os números do período numa planilha">Baixar para Excel</button>` : ''}</div>
     ${r.carregando ? '<p class="wa-vazio">Calculando…</p>' : r.erro ? `<p class="wa-vazio">${esc(r.erro)}</p>` : !d ? '' : `
     ${d.todos ? '' : '<p class="wa-nota">Você está vendo só os seus números. Quem edita o atendimento vê a equipe toda.</p>'}
     <div class="wa-nums">${num(d.novas, 'conversas novas')}${num(d.recebidas, 'mensagens recebidas')}${num(d.enviadas, 'mensagens enviadas')}${num(tempo(d.mediana_seg), 'tempo típico de resposta', 'Metade das respostas saiu mais rápido que isso (mediana).')}${num(d.sem_resposta, 'clientes sem resposta', 'O cliente escreveu e ninguém respondeu ainda.')}${num(media == null ? '—' : media.toFixed(1).replace('.', ','), nn ? `nota média (${nn} ${nn === 1 ? 'avaliação' : 'avaliações'})` : 'nota média')}</div>
@@ -369,10 +439,11 @@ function telaRel(){
     ${d.atendentes.length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th>Atendente</th><th>Conversas</th><th>Mensagens enviadas</th><th>Tempo típico de resposta</th><th>Encerradas</th><th>Nota média</th></tr></thead><tbody>
       ${d.atendentes.map(a => `<tr><td>${esc(nomeLogin(a.login))}</td><td>${a.conversas}</td><td>${a.enviadas}</td><td>${tempo(a.mediana_seg)}${a.respondidas ? ` <small>(${a.respondidas})</small>` : ''}</td><td>${a.encerradas || ''}</td><td>${a.nota_media != null ? String(a.nota_media).replace('.', ',') + ` <small>(${a.notas})</small>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="wa-nota">Nenhum atendimento no período.</p>'}
     <div class="wa-rel-cols">
-      <div><h4>Motivos de encerramento</h4>${d.motivos.length ? barras(d.motivos, x => x.motivo, () => 'var(--accent,#2747b8)') : '<p class="wa-nota">Nenhuma conversa encerrada no período.</p>'}</div>
+      <div><h4>Motivos de encerramento</h4>${d.motivos.length ? barras(d.motivos, x => x.motivo, () => 'var(--accent,#0B7F66)') : '<p class="wa-nota">Nenhuma conversa encerrada no período.</p>'}</div>
       <div><h4>Entraram em cada etapa do funil</h4>${d.etapas.length ? barras(d.etapas, x => x.etapa, x => x.cor) : '<p class="wa-nota">Nenhuma mudança de etapa no período.</p>'}</div>
       <div><h4>Avaliações (0 a 10)</h4>${nn ? `<p class="wa-nota">${Math.round(prom/nn*100)}% deram 9 ou 10 · ${Math.round(detr/nn*100)}% deram 6 ou menos</p>${barras(notas.slice().reverse(), x => 'Nota ' + x.nota, x => x.nota >= 9 ? '#16a34a' : x.nota >= 7 ? '#eab308' : '#dc2626')}` : '<p class="wa-nota">Nenhuma avaliação no período. Ao encerrar uma conversa, marque "Pedir nota de 0 a 10".</p>'}</div>
-    </div>`}</div>`;
+    </div>
+    ${relExtra(r.extra)}`}</div>`;
 }
 
 function telaPainel(){
@@ -390,7 +461,7 @@ function telaPainel(){
     <div class="wa-nums">${num(ab.filter(c => c.nao_lidas).length,'com mensagem não lida','naolidas')}${num(ab.filter(esperando).length,'cliente esperando resposta','esperando')}${num(ab.filter(c => !c.atendente).length,'sem atendente','fila')}${num(ab.length,'abertas','todas')}${num(enc.length,'encerradas hoje','encerradas')}</div>
     <h4>Por atendente</h4>
     ${linhas.length ? `<table class="wa-tab"><thead><tr><th>Atendente</th><th>Abertas</th><th>Não lidas</th><th>Esperando</th><th>Encerradas hoje</th></tr></thead><tbody>
-      ${linhas.map(([l,p]) => `<tr><td>${l ? esc(nomeLogin(l)) : '<i>Sem atendente</i>'}</td><td>${p.ab}</td><td>${p.nl || ''}</td><td${p.esp ? ' class="esp"' : ''}>${p.esp || ''}</td><td>${p.enc || ''}</td></tr>`).join('')}</tbody></table>` : '<p class="wa-vazio">Nenhuma conversa aberta.</p>'}
+      ${linhas.map(([l,p]) => `<tr><td>${l ? ponto(l) + ' ' + esc(nomeLogin(l)) : '<i>Sem atendente</i>'}</td><td>${p.ab}</td><td>${p.nl || ''}</td><td${p.esp ? ' class="esp"' : ''}>${p.esp || ''}</td><td>${p.enc || ''}</td></tr>`).join('')}</tbody></table>` : '<p class="wa-vazio">Nenhuma conversa aberta.</p>'}
     <h4>Retornos para hoje${rts.some(vencido) ? ' e atrasados' : ''}</h4>
     ${rts.length ? `<ul class="wa-rts">${rts.map(r => { const c = WA.conversas.find(x => x.id === r.conversa_id);
       return `<li class="${vencido(r)?'venc':''}"><button class="lnk" data-act="wa-abrir" data-id="${r.conversa_id}">${esc(c ? nomeConv(c) : 'Conversa')}</button> <small>${quando(r.quando)} · ${esc(nomeLogin(r.dono))}${r.texto ? ' · ' + esc(r.texto) : ''}</small></li>`; }).join('')}</ul>` : '<p class="wa-nota">Nenhum retorno para hoje.</p>'}
@@ -522,6 +593,7 @@ async function carregarImgs(){
   const faltam = [...new Set(imgs.map(i => i.dataset.waImg))].filter(p => !WA.urls[p]);
   if(faltam.length){ const r = await sb.storage.from('whatsapp').createSignedUrls(faltam, 3600); (r.data||[]).forEach(x => { if(x.signedUrl) WA.urls[x.path] = x.signedUrl; }); }
   imgs.forEach(i => { if(WA.urls[i.dataset.waImg]) i.src = WA.urls[i.dataset.waImg]; });
+  if(WA.vel && WA.vel !== 1) document.querySelectorAll('.wa-b audio').forEach(a => { a.playbackRate = WA.vel; });
 }
 
 // Texto do modelo com as variáveis preenchidas ({{1}}, {{2}}...)
@@ -534,14 +606,36 @@ const textoMsg = m => {
   }
   return m.texto || '';
 };
-const balao = m => `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}">
+const autorMsg = m => m.enviado_por === 'robo' ? '🤖 Robô' : m.enviado_por === 'sistema' ? '⚙️ Automática' : m.enviado_por ? nomeLogin(m.enviado_por) : '';
+// Formatação do WhatsApp: *negrito*, _itálico_, ~riscado~
+const fmtZap = h => h.replace(/(^|[\s>])\*([^*\n<]+)\*(?=$|[\s<.,!?:;])/g, '$1<b>$2</b>').replace(/(^|[\s>])_([^_\n<]+)_(?=$|[\s<.,!?:;])/g, '$1<i>$2</i>').replace(/(^|[\s>])~([^~\n<]+)~(?=$|[\s<.,!?:;])/g, '$1<s>$2</s>');
+const marca = (txt, q) => { const h = fmtZap(esc(txt).replace(/\n/g,'<br>')); if(!q || q.trim().length < 2) return h;
+  const re = new RegExp('(' + q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'); return h.replace(re, '<mark>$1</mark>'); };
+function extrasMsg(m){
+  const d = m.midia || {};
+  if(m.tipo === 'contacts' && d.contatos) return d.contatos.map(k => { const n = (k.name && (k.name.formatted_name || k.name.first_name)) || 'Contato', fs = (k.phones || []);
+    return `<div class="wa-ctt"><b>👤 ${esc(n)}</b>${fs.map(f => `<small>${esc(f.phone || f.wa_id || '')}</small>`).join('')}${fs[0] && m.direcao === 'entrada' ? `<button class="btn" data-act="wa-ctt-iniciar" data-fone="${esc(fs[0].wa_id || fs[0].phone || '')}">Iniciar atendimento</button>` : ''}</div>`; }).join('');
+  if(m.tipo === 'location' && d.latitude) return `<a class="wa-loc" href="https://maps.google.com/?q=${encodeURIComponent(d.latitude + ',' + d.longitude)}" target="_blank" rel="noopener">📍 Ver no mapa${d.name ? ': ' + esc(d.name) : ''}</a>`;
+  if(m.tipo === 'interactive' && d.botoes) return `<div class="wa-bts">${d.botoes.map(b => `<span>${esc(b)}</span>`).join('')}</div>`;
+  if(d.referral) return `<small class="tag">📣 Veio do anúncio${d.referral.headline ? ': ' + esc(d.referral.headline) : ''}</small>`;
+  return '';
+}
+const balao = (m, rs, cid) => { rs = rs || {}; const q = cid && WA.busca[cid]; const cit = m.responde_a && cid ? porWamid(cid, m.responde_a) : null;
+  const reac = m.wamid ? (rs[m.wamid] || []) : [];
+  return `<div class="wa-b ${m.direcao}${m.status==='failed'?' falhou':''}" data-msg="${m.id}">
+  ${m.direcao === 'saida' && autorMsg(m) ? `<small class="wa-autor">${esc(autorMsg(m))}</small>` : ''}
+  ${cit ? `<div class="wa-cit"><small>${cit.direcao === 'entrada' ? 'Cliente' : esc(autorMsg(cit) || 'Nós')}</small>${esc(resumoMsg(cit))}</div>` : m.responde_a && m.tipo !== 'reaction' && cid ? '<div class="wa-cit">↩ resposta a uma mensagem antiga</div>' : ''}
   ${m.midia && m.midia.caminho && /^image\//.test(m.midia.mime||'') ? `<button class="wa-foto" data-act="wa-midia" data-id="${m.id}" aria-label="Abrir imagem"><img data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}" alt=""></button>` : ''}
-  ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio>${m.midia.transcricao ? `<small class="wa-transc">📝 ${esc(m.midia.transcricao)}</small>` : `<button class="lnk wa-transc-btn" data-act="wa-ia-transcrever" data-id="${m.id}"${WA.ia.transcrevendo[m.id] ? ' disabled' : ''}>${WA.ia.transcrevendo[m.id] ? 'Transcrevendo…' : '📝 Transcrever áudio'}</button>`}` : ''}
-  ${m.midia ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
+  ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<span class="wa-audio"><audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio><button class="wa-vel" data-act="wa-vel" title="Velocidade do áudio">${String(WA.vel).replace('.', ',')}x</button></span>${m.midia.transcricao ? `<small class="wa-transc">📝 ${marca(m.midia.transcricao, q)}</small>` : `<button class="lnk wa-transc-btn" data-act="wa-ia-transcrever" data-id="${m.id}"${WA.ia.transcrevendo[m.id] ? ' disabled' : ''}>${WA.ia.transcrevendo[m.id] ? 'Transcrevendo…' : '📝 Transcrever áudio'}</button>`}` : ''}
+  ${m.midia && (m.midia.caminho || m.midia.id) ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
+  ${extrasMsg(m)}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
-  <p>${esc(textoMsg(m)).replace(/\n/g,'<br>')}</p>
-  <small class="h">${m.direcao==='saida' && m.enviado_por ? esc(m.enviado_por.split('@')[0]) + ' · ' : ''}${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
-  ${m.status==='failed' ? `<small class="erro">${esc((m.erro && (m.erro[0]||m.erro).message) || 'Não enviada')}</small>` : ''}</div>`;
+  ${m.tipo === 'contacts' && m.midia && m.midia.contatos ? '' : `<p>${marca(textoMsg(m), q)}</p>`}
+  <small class="h">${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
+  ${m.status==='failed' ? `<small class="erro">${esc((m.erro && (m.erro[0]||m.erro).message) || 'Não enviada')}</small>` : ''}
+  ${reac.length ? `<span class="wa-reac" title="Reação do cliente">${reac.map(r => esc(r.texto)).join('')}</span>` : ''}
+  ${cid && m.wamid && WA.temCfg ? `<span class="wa-b-acts"><button data-act="wa-responder" data-id="${m.id}" title="Responder citando" aria-label="Responder citando">↩</button><button data-act="wa-reagir" data-id="${m.id}" title="Reagir" aria-label="Reagir">😀</button><button data-act="wa-encaminhar" data-id="${m.id}" title="Encaminhar" aria-label="Encaminhar">↪</button></span>` : ''}
+  ${WA.reagir === m.id ? `<span class="wa-reagir">${REACOES.map(e => `<button data-act="wa-reagir-com" data-v="${e}">${e}</button>`).join('')}<button data-act="wa-reagir-com" data-v="" title="Tirar reação">✕</button></span>` : ''}</div>`; };
 
 /* ---------- etiquetas ---------- */
 const corDe = nome => ((WA.etiquetas.find(e => e.nome === nome) || {}).cor) || '#64748b';
@@ -556,7 +650,12 @@ function barraEtiquetas(c){
 
 /* ---------- mensagens rápidas ("/" na caixa de texto) ---------- */
 const primeiroNome = () => { const c = WA.conversas.find(x => x.id === WA.sel); const n = c ? nomeConv(c) : ''; return /^[\d()\s+-]+$/.test(n) ? '' : (n.trim().split(/\s+/)[0] || ''); };
-const preencher = t => t.replace(/\{nome\}/gi, () => { const n = primeiroNome(); return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : ''; });
+const preencher = t => { const c = WA.conversas.find(x => x.id === WA.sel) || {};
+  return t.replace(/\{nome\}/gi, () => { const n = primeiroNome(); return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : ''; })
+    .replace(/\{protocolo\}/gi, () => c.protocolo || '')
+    .replace(/\{atendente\}/gi, () => nomeLogin(c.atendente || eu()).split(/\s+/)[0])
+    .replace(/\{empresa\}/gi, () => (window.S && S.empresaNome) || 'Wisecred'); };
+const assinado = t => WA.cfg && WA.cfg.assinar && t ? `*${nomeLogin(eu())}:*\n${t}` : t;
 function buscarSug(t){
   const ate = t.value.slice(0, t.selectionStart); const m = ate.match(/(^|\s)(\/[^\n\/]{0,40})$/);
   if(!m || !WA.respostas.length) return fecharSug();
@@ -586,6 +685,7 @@ function aplicarSug(i){
 }
 
 /* ---------- cadastro de etiquetas e mensagens rápidas ---------- */
+const porPasta = l => { const g = {}; l.forEach(a => { (g[a.pasta || ''] = g[a.pasta || ''] || []).push(a); }); return Object.entries(g).sort((a,b) => !a[0] ? 1 : !b[0] ? -1 : a[0].localeCompare(b[0])); };
 const podeEquipe = () => !!(window.pode && window.pode('atendimento','editar'));
 function telaCad(){
   const ed = podeEquipe(); const dis = ed ? '' : ' disabled';
@@ -598,7 +698,7 @@ function telaCad(){
     <div class="wa-rp-l"><input name="atalho" value="${esc(r.atalho||'/')}" placeholder="/atalho" aria-label="Atalho"${d}>
       <select name="dono" aria-label="Quem usa"${d}>${ed || souMaster() ? `<option value="equipe"${!r.dono?' selected':''}>Equipe toda</option>` : ''}<option value="eu"${r.dono?' selected':''}>${r.dono && !meu(r) ? esc(r.dono.split('@')[0]) : 'Só para mim'}</option></select></div>
     <textarea name="texto" rows="2" placeholder="Texto da mensagem. Use {nome} para o primeiro nome do cliente."${d}>${esc(r.texto||'')}</textarea>
-    ${WA.temArq && (WA.arquivos.length || r.arquivo_id) ? `<label class="wa-rp-arq">Arquivo junto<select name="arquivo"${d}><option value="">Nenhum</option>${WA.arquivos.map(a => `<option value="${a.id}"${a.id===r.arquivo_id?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join('')}</select></label>` : ''}
+    ${WA.temArq && (WA.arquivos.length || r.arquivo_id) ? `<label class="wa-rp-arq">Arquivo junto<select name="arquivo"${d}><option value="">Nenhum</option>${porPasta(WA.arquivos).map(([pa, l]) => { const o = l.map(a => `<option value="${a.id}"${a.id===r.arquivo_id?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join(''); return pa ? `<optgroup label="${esc(pa)}">${o}</optgroup>` : o; }).join('')}</select></label>` : ''}
     ${d ? '' : `<div class="wa-acoes"><button class="btn${r.id?'':' pri'}" data-act="wa-rp-salvar">${r.id ? 'Salvar' : 'Adicionar'}</button>${r.id ? `<button class="btn" data-act="wa-rp-apagar">Apagar</button>` : ''}</div>`}</div>`; };
   return `<header class="wa-topo"><div><b>Ajustes do atendimento</b><small>${ed ? 'Valem para a equipe toda.' : 'Você pode criar mensagens rápidas só suas. As da equipe e as etiquetas, quem edita o atendimento cuida.'}</small></div>
     <div class="wa-acoes"><button class="btn" data-act="wa-cad">Voltar às conversas</button></div></header>
@@ -609,10 +709,12 @@ function telaCad(){
       ${WA.etapas.map((e,i) => linhaEtapa(e, i, ed)).join('')}${ed ? linhaEtapa({}, -1, ed) : ''}</div>
     <div class="wa-conta"><h3>Motivos de encerramento (${WA.motivos.length})</h3><p class="wa-nota">Aparecem na hora de encerrar a conversa. O motivo é obrigatório e fica registrado.</p>
       ${WA.motivos.map(m => linhaMotivo(m, ed)).join('')}${ed ? linhaMotivo({}, ed) : ''}</div>
+    ${cadMais(ed)}
     ${WA.temArq ? `<div class="wa-conta"><h3>Banco de arquivos (${WA.arquivos.length})</h3><p class="wa-nota">Vídeos de instrução, PDFs e imagens que a equipe manda sempre. Ligue um arquivo a uma mensagem rápida (abaixo) para ele ir junto quando alguém usar o atalho. Limites da Meta: foto 5 MB, vídeo e áudio 16 MB, documento 50 MB.</p>
       ${ed ? `<label class="btn pri wa-bib">Adicionar arquivos<input type="file" data-wa-bib multiple hidden></label>` : ''}
-      ${WA.arquivos.map(a => `<div class="wa-et wa-arq" data-id="${a.id}"><span>${iconeArq(a.mime)}</span><input name="nome" value="${esc(a.nome)}" maxlength="120" aria-label="Nome do arquivo"${ed?'':' disabled'}>
-        <button class="btn" data-act="wa-arq-ver">Abrir</button>${ed ? `<button class="btn" data-act="wa-arq-salvar">Salvar</button><button class="btn" data-act="wa-arq-apagar">Apagar</button>` : ''}</div>`).join('') || '<p class="wa-nota">Nenhum arquivo ainda.</p>'}</div>` : ''}
+      ${porPasta(WA.arquivos).map(([pasta, lista]) => `<h4 class="wa-pasta">📁 ${esc(pasta || 'Sem pasta')} (${lista.length})</h4>` + lista.map(a => `<div class="wa-et wa-arq" data-id="${a.id}"><span>${iconeArq(a.mime)}</span><input name="nome" value="${esc(a.nome)}" maxlength="120" aria-label="Nome do arquivo"${ed?'':' disabled'}>${'pasta' in a ? `<input name="pasta" list="wa-pastas" value="${esc(a.pasta||'')}" placeholder="Pasta" maxlength="40" aria-label="Pasta"${ed?'':' disabled'}>` : ''}
+        <button class="btn" data-act="wa-arq-ver">Abrir</button>${ed ? `<button class="btn" data-act="wa-arq-salvar">Salvar</button><button class="btn" data-act="wa-arq-apagar">Apagar</button>` : ''}</div>`).join('')).join('') || '<p class="wa-nota">Nenhum arquivo ainda.</p>'}
+      <datalist id="wa-pastas">${[...new Set(WA.arquivos.map(a => a.pasta).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>` : ''}
     <div class="wa-conta"><h3>Mensagens rápidas (${WA.respostas.length})</h3><p class="wa-nota">Na conversa, digite <b>/</b> e o começo do atalho (por exemplo <b>/docs</b>) e escolha com Enter ou clique. Use <b>{nome}</b> no texto para o primeiro nome do cliente.</p>
       ${linhaRp({})}${WA.respostas.map(linhaRp).join('')}</div>
   </div>`;
@@ -652,10 +754,10 @@ async function salvarRp(box){
 }
 
 function formModelo(contaId){
-  const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === contaId);
+  const tps = WA.templates.filter(t => t.ativo !== false && (!t.conta_id || t.conta_id === contaId));
   if(!tps.length) return `<p class="wa-vazio">Nenhum modelo aprovado cadastrado. Crie na Meta (Gerenciador do WhatsApp › Modelos) e sincronize.</p>`;
   const t = tps.find(x => x.id === WA.tpl.id) || tps[0]; const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length;
-  return `<div class="wa-modelo"><select data-wa-tpl aria-label="Modelo">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.nome)} (${esc(x.categoria||'')})</option>`).join('')}</select>
+  return `<div class="wa-modelo"><select data-wa-tpl aria-label="Modelo">${tps.map(x => `<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.descricao || x.nome)} (${esc(x.categoria||'')})</option>`).join('')}</select>
     <p class="prev">${esc(t.corpo||'')}</p>
     ${Array.from({length:n}, (_,i) => `<input placeholder="Variável {{${i+1}}}" data-wa-var="${i}" value="${esc((WA.tpl.vars||[])[i]||'')}">`).join('')}
     <button class="btn pri" data-act="wa-enviar-modelo" data-tpl="${t.id}"${WA.enviando?' disabled':''}>Enviar modelo</button></div>`;
@@ -724,7 +826,7 @@ async function carregarDisp(){
   const D = WA.disp; D.carregando = true; redesenha();
   const [ds, tp] = await Promise.all([
     sb.from('wa_disparos').select('*').order('criado_em', {ascending:false}).limit(60),
-    sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo,atualizado_em').order('nome'),
+    sb.from('wa_templates').select('*').order('nome'),
   ]);
   D.carregando = false;
   if(ds.error){ D.erro = /relation|does not exist|schema cache/i.test(ds.error.message) ? 'Os disparos ainda não foram ligados no banco.' : ds.error.message; return redesenha(); }
@@ -782,6 +884,7 @@ function telaDisp(){
     <div class="wa-disp-cab"><div><h3>Modelos da Meta (${ms.length})</h3><p class="wa-nota">Só modelos aprovados podem ser enviados fora da janela de 24h. A Meta costuma analisar em minutos, mas pode levar até 24h.</p></div>
       ${souMaster() ? `<div class="wa-acoes"><button class="btn" data-act="wa-mod-sync">Atualizar status</button>${D.criar ? '' : `<button class="btn pri" data-act="wa-mod-novo">Criar modelo</button>`}</div>` : ''}</div>
     ${D.criar ? formModeloNovo() : ''}
+    ${souMaster() ? painelCustos() : ''}
     ${ms.length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th>Nome</th><th>Tipo</th><th>Situação</th><th>Texto</th>${souMaster() ? '<th></th>' : ''}</tr></thead><tbody>
       ${ms.map(m => `<tr><td><b>${esc(m.nome)}</b>${WA.contas.length > 1 ? `<br><small>${esc(conta(m.conta_id))}</small>` : ''}</td><td>${m.categoria === 'MARKETING' ? 'Marketing' : m.categoria === 'UTILITY' ? 'Utilidade' : esc(m.categoria||'')}</td><td>${chipSt(ST_MOD[m.status] || [m.status || '?','#6b7280'])}</td><td class="wa-mod-txt">${esc(m.corpo||'')}</td>${souMaster() ? `<td><button class="lnk" data-act="wa-mod-apagar" data-id="${m.id}">Apagar</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="wa-nota">Nenhum modelo cadastrado.</p>'}
   </div>`;
@@ -795,7 +898,7 @@ function itensDisp(id){
     ${l.slice().sort((a,b) => ord[a.status] - ord[b.status]).slice(0, 500).map(x => `<tr><td>${esc(x.nome || '')}</td><td>${esc(fone(x.telefone))}</td><td>${nome[x.status] || x.status}${x.erro ? ` <small>· ${esc(x.erro)}</small>` : ''}</td></tr>`).join('')}</tbody></table>${l.length > 500 ? `<p class="wa-nota">Mostrando 500 de ${l.length}.</p>` : ''}</div>`;
 }
 function formDisp(){
-  const n = WA.disp.novo, t = tplDisp(), tps = WA.templates.filter(x => !x.conta_id || x.conta_id === n.conta_id);
+  const n = WA.disp.novo, t = tplDisp(), tps = WA.templates.filter(x => x.ativo !== false && (!x.conta_id || x.conta_id === n.conta_id));
   const lista = contatosDisp(), ex = lista[0] || { nome:'Maria Souza' };
   const prev = t ? preencheModelo(t.corpo, varsDe(n, ex)) : '';
   const semNome = n.vars.some(v => /\{nome/i.test(v)) ? lista.filter(x => !primeiro(x.nome)).length : 0;
@@ -829,7 +932,7 @@ function formDisp(){
     <div class="wa-grade">
       <label>Nome do disparo<input data-wa-d="nome" value="${esc(n.nome)}" maxlength="80" placeholder="Ex.: SIAPE dezembro - margem nova"></label>
       ${WA.contas.length > 1 ? `<label>Enviar pelo número<select data-wa-d="conta_id" data-wa-redraw>${WA.contas.map(c => op(c.id, c.nome + ' · ' + (c.numero_exibicao||''), n.conta_id)).join('')}</select></label>` : ''}
-      <label>Modelo aprovado<select data-wa-d="tpl" data-wa-redraw>${tps.map(x => op(x.id, x.nome + (x.categoria ? ' (' + (x.categoria === 'MARKETING' ? 'marketing' : x.categoria === 'UTILITY' ? 'utilidade' : x.categoria) + ')' : ''), n.tpl)).join('')}</select></label>
+      <label>Modelo aprovado<select data-wa-d="tpl" data-wa-redraw>${tps.map(x => op(x.id, (x.descricao || x.nome) + (x.categoria ? ' (' + (x.categoria === 'MARKETING' ? 'marketing' : x.categoria === 'UTILITY' ? 'utilidade' : x.categoria) + ')' : ''), n.tpl)).join('')}</select></label>
     </div>
     ${t ? `<p class="prev wa-disp-prev">${esc(t.corpo||'')}</p>
     ${n.vars.length ? `<div class="wa-grade">${n.vars.map((v, i) => `<label>Variável {{${i+1}}}<input data-wa-dvar="${i}" value="${esc(v)}" placeholder="texto ou {nome}"></label>`).join('')}
@@ -850,6 +953,16 @@ function formDisp(){
       <p class="wa-nota">A Meta limita quantos clientes novos o número pode chamar por dia (começa em 250 ou 1.000). Mensagens de marketing são cobradas por conversa. Muitos bloqueios ou denúncias baixam a qualidade do número.</p>
       <button class="btn pri" data-act="wa-disp-criar"${!t || !lista.length || WA.disp.salvando ? ' disabled' : ''}>${WA.disp.salvando ? 'Criando…' : 'Iniciar disparo'}</button></div>`;
 }
+function painelCustos(){
+  const c = WA.disp.custos;
+  if(!c) return `<div class="wa-disp-cab"><div><h3>Custos da Meta</h3><p class="wa-nota">Quanto a Meta cobrou pelos modelos enviados nos últimos 30 dias.</p></div><div class="wa-acoes"><button class="btn" data-act="wa-custos">Ver custos</button></div></div>`;
+  if(c.carregando) return '<p class="wa-vazio">Buscando custos na Meta…</p>';
+  const din = v => Number(v||0).toLocaleString('pt-BR', { style:'currency', currency:c.moeda || 'USD' });
+  const CAT = { MARKETING:'Marketing', UTILITY:'Utilidade', AUTHENTICATION:'Autenticação', SERVICE:'Atendimento', marketing:'Marketing', utility:'Utilidade', service:'Atendimento', authentication:'Autenticação' };
+  const porCat = {}; (c.pontos||[]).forEach(p => { const k = CAT[p.categoria] || p.categoria || 'Outros'; const x = porCat[k] = porCat[k] || { qtd:0, custo:0 }; x.qtd += Number(p.qtd)||0; x.custo += Number(p.custo)||0; });
+  return `<div class="wa-disp-cab"><div><h3>Custos da Meta (30 dias): ${din(c.total)}</h3><p class="wa-nota">Valores informados pela Meta; podem levar algumas horas para aparecer.</p></div><div class="wa-acoes"><button class="btn" data-act="wa-custos">Atualizar</button></div></div>
+    ${Object.keys(porCat).length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th>Categoria</th><th>Mensagens</th><th>Custo</th></tr></thead><tbody>${Object.entries(porCat).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.qtd}</td><td>${din(x.custo)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="wa-nota">Nenhuma cobrança no período.</p>'}`;
+}
 function formModeloNovo(){
   const m = WA.disp.criar, nv = new Set((m.corpo.match(/\{\{\d+\}\}/g) || [])).size;
   return `<div class="wa-conta wa-mod-novo"><h3>Criar modelo</h3>
@@ -862,6 +975,11 @@ function formModeloNovo(){
     <label>Texto<textarea data-wa-m="corpo" rows="5" maxlength="1024" placeholder="Olá {{1}}, tudo bem? Aqui é da Wisecred...">${esc(m.corpo)}</textarea></label>
     ${nv ? `<div class="wa-grade">${Array.from({length:nv}, (_, i) => `<label>Exemplo para {{${i+1}}}<input data-wa-mex="${i}" value="${esc(m.exemplos[i]||'')}" placeholder="${i===0?'Maria':''}"></label>`).join('')}</div>` : ''}
     <label>Rodapé (opcional, até 60 letras)<input data-wa-m="rodape" value="${esc(m.rodape)}" maxlength="60"></label>
+    <h4>Botões (opcional)</h4><p class="wa-nota">"Resposta" vira um botão que o cliente toca e responde com aquele texto. "Link" abre um site. Até 10 botões, no máximo 2 de link.</p>
+    ${(m.botoes || []).map((b, i) => `<div class="wa-grade"><label>Tipo<select data-wa-mbt="${i}:tipo"><option value="resposta"${b.tipo!=='link'?' selected':''}>Resposta</option><option value="link"${b.tipo==='link'?' selected':''}>Link</option></select></label>
+      <label>Texto do botão<input data-wa-mbt="${i}:texto" value="${esc(b.texto||'')}" maxlength="25"></label>${b.tipo === 'link' ? `<label>Endereço<input data-wa-mbt="${i}:url" value="${esc(b.url||'')}" placeholder="https://"></label>` : ''}
+      <button class="btn" data-act="wa-mbt-rm" data-i="${i}">Tirar</button></div>`).join('')}
+    ${(m.botoes || []).length < 10 ? `<button class="btn" data-act="wa-mbt-add">+ Botão</button>` : ''}
     <div class="wa-acoes"><button class="btn pri" data-act="wa-mod-criar"${m.enviando ? ' disabled' : ''}>${m.enviando ? 'Enviando…' : 'Mandar para aprovação'}</button><button class="btn" data-act="wa-mod-cancelar">Cancelar</button></div></div>`;
 }
 async function chamarModelos(corpo){
@@ -870,7 +988,7 @@ async function chamarModelos(corpo){
   if(msg){ aviso(msg, true); return null; } return data;
 }
 async function recarregarModelos(){
-  const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
+  const tp = await sb.from('wa_templates').select('*').eq('status','APPROVED').order('nome');
   if(!tp.error) WA.templates = tp.data; await carregarDisp();
 }
 /* Planilha: lê .xlsx (zip + XML, sem biblioteca) e .csv no navegador. Devolve { cab:[...], linhas:[[...]] } */
@@ -934,6 +1052,11 @@ const ACTS_DISP = {
   'wa-disp-novo': () => { novoDisp(); redesenha(); },
   'wa-disp-fechar': () => { WA.disp.novo = null; redesenha(); },
   'wa-disp-recarregar': () => carregarDisp(),
+  'wa-mbt-add': () => { const m = WA.disp.criar; m.botoes = [...(m.botoes || []), { tipo:'resposta', texto:'' }]; redesenha(); },
+  'wa-mbt-rm': el => { const m = WA.disp.criar; m.botoes.splice(+el.dataset.i, 1); redesenha(); },
+  'wa-custos': async el => { const D = WA.disp; const conta = (WA.contas[0]||{}).id; el.disabled = true; D.custos = { carregando:true }; redesenha();
+    const r = await chamarModelos({ acao:'custos', conta_id:conta, de:new Date(Date.now() - 30*864e5).toISOString(), ate:new Date().toISOString() });
+    D.custos = r || null; redesenha(); },
   'wa-disp-fonte': el => { WA.disp.novo.fonte = el.dataset.v; redesenha(); },
   'wa-disp-todos': el => { const n = WA.disp.novo; clientesFiltrados().forEach(c => { if(el.dataset.v === '1'){ if(foneCliente(c)) n.sel[c.id] = true; } else delete n.sel[c.id]; }); redesenha(); },
   'wa-disp-criar': async () => { const D = WA.disp, n = D.novo, t = tplDisp(); if(!t || D.salvando) return;
@@ -966,7 +1089,7 @@ const ACTS_DISP = {
     m.nome = m.nome.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
     if(!m.nome) return aviso('Dê um nome ao modelo.', true); if(!m.corpo.trim()) return aviso('Escreva o texto do modelo.', true);
     m.enviando = true; redesenha();
-    const r = await chamarModelos({ acao:'criar', conta_id:m.conta_id, nome:m.nome, categoria:m.categoria, idioma:'pt_BR', corpo:m.corpo.trim(), exemplos:m.exemplos, rodape:m.rodape.trim() });
+    const r = await chamarModelos({ acao:'criar', conta_id:m.conta_id, nome:m.nome, categoria:m.categoria, idioma:'pt_BR', corpo:m.corpo.trim(), exemplos:m.exemplos, rodape:m.rodape.trim(), botoes:(m.botoes || []).filter(b => (b.texto||'').trim()) });
     m.enviando = false; if(!r) return redesenha();
     aviso(r.status === 'APPROVED' ? 'Modelo aprovado pela Meta.' : 'Modelo enviado. A Meta está analisando; use "Atualizar status" daqui a pouco.');
     WA.disp.criar = null; recarregarModelos(); },
@@ -990,7 +1113,7 @@ window.WA_ACTS = {
     WA.conversas.forEach(c => { c.etiquetas = (c.etiquetas||[]).filter(x => x !== e.nome); }); if(WA.fTag === e.nome) WA.fTag = '';
     await carregarListas(); aviso('Etiqueta apagada.'); redesenha(); },
   'wa-rp-salvar': el => salvarRp(el.closest('.wa-rp')),
-  'wa-ver': el => { WA.pop = false; WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); if(WA.modo === 'disp') carregarDisp(); redesenha(); },
+  'wa-ver': el => { WA.pop = false; WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); if(WA.modo === 'disp') carregarDisp(); if(WA.modo === 'recados'){ WA.form = {}; sb.rpc('wa_recados_lidos').then(() => { WA.recados.forEach(r => { if(r.de !== eu() && !(r.lido_por||[]).includes(eu())) r.lido_por = [...(r.lido_por||[]), eu()]; }); redesenha(); }); requestAnimationFrame(() => { const l = document.querySelector('.wa-rec-lista'); if(l) l.scrollTop = l.scrollHeight; }); } if(WA.modo === 'tarefas') WA.form = {}; redesenha(); },
   'wa-rel-per': el => { WA.rel.per = el.dataset.v; if(el.dataset.v !== 'outro') carregarRel(); redesenha(); },
   'wa-rel-ir': () => { const de = document.querySelector('[data-wa-rel=de]'), ate = document.querySelector('[data-wa-rel=ate]'); WA.rel.de = de && de.value; WA.rel.ate = ate && ate.value;
     if(!WA.rel.de || !WA.rel.ate) return aviso('Escolha as duas datas.', true); carregarRel(); },
@@ -1024,7 +1147,7 @@ window.WA_ACTS = {
     try { const { data, error } = await sb.functions.invoke('whatsapp-modelos', { body: { conta_id: id } });
       let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
       if(msg) return aviso(msg, true);
-      const tp = await sb.from('wa_templates').select('id,conta_id,nome,idioma,categoria,status,corpo').eq('status','APPROVED').order('nome');
+      const tp = await sb.from('wa_templates').select('*').eq('status','APPROVED').order('nome');
       if(!tp.error) WA.templates = tp.data;
       aviso(`${data.webhook_ligado ? 'Conta ligada ao CRM. ' : 'Atenção: não consegui ligar os avisos da conta ao app (confira o token). '}${data.total} modelos encontrados, ${data.aprovados} aprovados.`, !data.webhook_ligado); redesenha();
     } finally { el.disabled = false; } },
@@ -1037,8 +1160,9 @@ window.WA_ACTS = {
     if(ex) return abrir(ex.id);
     WA.nova = { conta_id: (WA.contas[0]||{}).id, telefone: el.dataset.fone || '', cliente_id: el.dataset.cli }; WA.sel = null; redesenha(); },
   'wa-cancelar-nova': () => { WA.nova = null; redesenha(); },
-  'wa-enviar': async () => { const c = WA.sel; const t = (WA.rascunho[c]||'').trim(); const a = WA.anexo[c]; if(!t && !a) return; if(WA.subindo) return;
-    if(!a){ const ok = await enviar({ conversa_id:c, texto:t }); if(ok){ WA.rascunho[c] = ''; redesenha(); } return; }
+  'wa-enviar': async () => { const c = WA.sel; const t0 = (WA.rascunho[c]||'').trim(); const a = WA.anexo[c]; if(!t0 && !a) return; if(WA.subindo) return;
+    const t = assinado(t0); const resp = WA.resp[c] && WA.resp[c].wamid ? { responde_a:WA.resp[c].wamid } : {};
+    if(!a){ const ok = await enviar({ conversa_id:c, texto:t, ...resp }); if(ok){ WA.rascunho[c] = ''; delete WA.resp[c]; redesenha(); } return; }
     const leg = t && tipoMeta(a.mime) !== 'audio' && t.length <= 1024 ? t : '';
     if(t && !leg){ const ok = await enviar({ conversa_id:c, texto:t }); if(!ok) return; WA.rascunho[c] = ''; }
     const ok = await enviar({ conversa_id:c, midia:{ caminho:a.caminho, mime:a.mime, nome:a.nome }, texto:leg || null });
@@ -1054,7 +1178,8 @@ window.WA_ACTS = {
   'wa-arq-ver': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
     const r = await sb.storage.from('whatsapp').createSignedUrl(a.caminho, 300); if(r.error) return aviso(r.error.message, true); window.open(r.data.signedUrl, '_blank', 'noopener'); },
   'wa-arq-salvar': async el => { const box = el.closest('.wa-arq'); const nome = box.querySelector('[name=nome]').value.trim(); if(!nome) return aviso('Dê um nome ao arquivo.', true);
-    const r = await sb.from('wa_arquivos').update({ nome }).eq('id', box.dataset.id); if(r.error) return aviso(r.error.message, true); await carregarListas(); aviso('Nome salvo.'); redesenha(); },
+    const ip = box.querySelector('[name=pasta]'); const dados = ip ? { nome, pasta: ip.value.trim() || null } : { nome };
+    const r = await sb.from('wa_arquivos').update(dados).eq('id', box.dataset.id); if(r.error) return aviso(r.error.message, true); await carregarListas(); aviso('Arquivo salvo.'); redesenha(); },
   'wa-arq-apagar': async el => { const a = WA.arquivos.find(x => x.id === el.closest('.wa-arq').dataset.id); if(!a) return;
     const usado = WA.respostas.filter(r => r.arquivo_id === a.id).map(r => r.atalho);
     if(!confirm(`Apagar "${a.nome}" do banco de arquivos?${usado.length ? ' Ele sai das mensagens rápidas ' + usado.join(', ') + '.' : ''}`)) return;
@@ -1082,7 +1207,7 @@ window.WA_ACTS = {
     const d = f.quando && new Date(f.quando); if(!d || isNaN(d)) return aviso('Escolha a data e a hora.', true);
     if(d.getTime() < Date.now() - 60e3) return aviso('Escolha uma hora no futuro.', true);
     let linha = { conversa_id:c.id, quando:d.toISOString(), tipo:f.ptipo || 'text' };
-    if(linha.tipo === 'template'){ const tps = WA.templates.filter(t => !t.conta_id || t.conta_id === c.conta_id); const t = tps.find(x => x.id === f.ptpl) || tps[0];
+    if(linha.tipo === 'template'){ const tps = WA.templates.filter(t => t.ativo !== false && (!t.conta_id || t.conta_id === c.conta_id)); const t = tps.find(x => x.id === f.ptpl) || tps[0];
       const n = ((t.corpo||'').match(/\{\{\d+\}\}/g) || []).length; const vars = Array.from({length:n}, (_,i) => (f['pv'+i]||'').trim());
       if(vars.some(v => !v)) return aviso('Preencha todas as variáveis do modelo.', true);
       linha.template = { nome:t.nome, idioma:t.idioma, variaveis:vars }; linha.texto = preencheModelo(t.corpo, vars); }
@@ -1108,7 +1233,7 @@ window.WA_ACTS = {
   'wa-encerrar': async el => { const id = WA.sel; const f = WA.form; if(!f.motivo) return aviso('Escolha o motivo do encerramento.', true); el.disabled = true;
     const cb = document.querySelector('[data-wa-aval]');
     if(cb && cb.checked){ if(await rpc('wa_pedir_avaliacao', { p_conversa:id })) await enviar({ conversa_id:id, texto:preencher(TEXTO_AVAL) }); }
-    if(await rpc('wa_encerrar', { p_conversa:id, p_motivo:f.motivo, p_obs:f.obs||null }, 'Conversa encerrada.')){ WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
+    if(await rpc('wa_encerrar', { p_conversa:id, p_motivo:f.motivo, p_obs:f.obs||null }, 'Conversa encerrada.')){ await registrarAtendCrm(id); WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
   'wa-mo-salvar': async el => { const box = el.closest('.wa-mo'); const id = box.dataset.id, nome = box.querySelector('[name=nome]').value.trim(); if(!nome) return aviso('Escreva o motivo.', true);
     const r = id ? await sb.from('wa_motivos').update({ nome }).eq('id', id) : await sb.from('wa_motivos').insert({ nome, ordem: WA.motivos.length });
     if(r.error) return aviso(/duplicate|unique/i.test(r.error.message) ? 'Esse motivo já existe.' : r.error.message, true); await carregarListas(); aviso('Motivo salvo.'); redesenha(); },
@@ -1150,7 +1275,411 @@ const ACTS_IA = {
     if(r){ const m = (WA.msgs[WA.sel]||[]).find(x => x.id === mid); if(m) m.midia = { ...m.midia, transcricao:r.texto }; }
     redesenha(); },
 };
-Object.assign(window.WA_ACTS, ACTS_DISP, ACTS_IA);
+
+/* =====================================================================
+   Funções que faltavam em relação ao Megazap (07/12/2026)
+   ===================================================================== */
+const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const FORA_PADRAO = 'Olá, obrigado por seu contato. Deixe sua mensagem que responderemos assim que retornarmos no próximo expediente. 😊💚\n\nFuncionamento de segunda a sexta, das 8 às 17.';
+const cfgPadrao = () => ({ horario:{ 1:[['08:00','17:00']], 2:[['08:00','17:00']], 3:[['08:00','17:00']], 4:[['08:00','17:00']], 5:[['08:00','17:00']] },
+  fora_ativo:false, fora_msg:FORA_PADRAO, fora_intervalo_h:12, assinar:false, distribuir:false, triagem_ativa:false, triagem_msg:'', acesso:{}, ia_auto:false, ia_instrucoes:'', ia_max_respostas:6, _novo:true });
+const depDe = c => c && c.departamento_id ? WA.deps.find(d => d.id === c.departamento_id) : null;
+const online = l => WA.presenca.some(p => p.login === l && p.status === 'online' && Date.now() - new Date(p.visto_em).getTime() < 180e3);
+const statusDe = l => { const p = WA.presenca.find(x => x.login === l); if(!p || Date.now() - new Date(p.visto_em).getTime() > 180e3) return 'offline'; return p.status; };
+const ponto = l => { const s = statusDe(l); return `<i class="wa-pt ${s}" title="${s === 'online' ? 'Online' : s === 'ausente' ? 'Ausente' : 'Offline'}"></i>`; };
+
+/* ---------- aviso de mensagem nova (som e notificação do navegador) ---------- */
+let audioCtx = null;
+function bip(){
+  if(!WA.som) return;
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime; [0, 0.16].forEach((d, k) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = k ? 1046 : 784; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.14);
+      o.connect(g).connect(audioCtx.destination); o.start(t + d); o.stop(t + d + 0.15); }); } catch(_){}
+}
+function notificar(c){
+  if(c.status === 'encerrada' || c.bloqueado_em) return;
+  if(c.atendente && c.atendente !== eu()) return;               // conversa de um colega: não avisa
+  const vendo = c.id === WA.sel && document.hasFocus() && location.hash === '#conversas';
+  if(vendo) return;
+  bip();
+  if(WA.som && 'Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())){
+    try { const n = new Notification(nomeConv(c), { body:(c.ultima_msg_texto || 'Nova mensagem').slice(0, 140), tag:'wa-' + c.id, icon:'/marca/simbolo.png' });
+      n.onclick = () => { window.focus(); if(location.hash !== '#conversas') location.hash = '#conversas'; abrir(c.id); n.close(); }; } catch(_){}
+  }
+}
+
+/* ---------- tarefas e recados ---------- */
+async function recarregarTarefas(){
+  const r = await sb.from('wa_tarefas').select('*').is('feita_em', null).order('prazo', { nullsFirst:false }).limit(500);
+  if(!r.error){ WA.tarefas = r.data || []; redesenha(); }
+}
+function avisarTarefas(){
+  WA.tarefas.filter(t => t.responsavel === eu() && t.prazo && new Date(t.prazo) <= new Date() && !WA.avisados['t' + t.id]).slice(0, 3).forEach(t => {
+    WA.avisados['t' + t.id] = true; aviso(`📋 Tarefa vencida: ${t.titulo}`); });
+}
+const tarefasDe = id => WA.tarefas.filter(t => t.conversa_id === id);
+const recadosNaoLidos = () => WA.recados.filter(r => r.de !== eu() && (!r.para || r.para === eu()) && !(r.lido_por || []).includes(eu())).length;
+
+function telaTarefas(){
+  const f = WA.form, minhas = WA.filtroTar !== 'todas';
+  const lista = WA.tarefas.filter(t => !minhas || t.responsavel === eu());
+  const conv = id => WA.conversas.find(c => c.id === id);
+  return `<div class="wa-rel">
+    <div class="wa-disp-cab"><div><h3>Tarefas</h3><p class="wa-nota">Coisas para fazer, com prazo e responsável. Quem é responsável recebe aviso quando vence.</p></div>
+      <div class="wa-filtros wa-rel-per"><button class="${minhas?'on':''}" data-act="wa-tar-filtro" data-v="minhas">Minhas</button><button class="${!minhas?'on':''}" data-act="wa-tar-filtro" data-v="todas">Da equipe</button></div></div>
+    ${formTarefa(null)}
+    ${lista.length ? `<div class="wa-tabwrap"><table class="wa-tab"><thead><tr><th></th><th>Tarefa</th><th>Prazo</th><th>Responsável</th><th>Conversa</th><th></th></tr></thead><tbody>
+      ${lista.map(t => { const c = conv(t.conversa_id), venc = t.prazo && new Date(t.prazo) <= new Date();
+        return `<tr><td><input type="checkbox" data-act="wa-tar-feita" data-id="${t.id}" aria-label="Concluir"></td><td><b>${esc(t.titulo)}</b>${t.descricao ? `<br><small>${esc(t.descricao)}</small>` : ''}</td>
+        <td class="${venc ? 'venc' : ''}">${t.prazo ? quando(t.prazo) : '—'}</td><td>${esc(nomeLogin(t.responsavel))}</td>
+        <td>${c ? `<button class="lnk" data-act="wa-abrir-lista" data-id="${c.id}">${esc(nomeConv(c))}</button>` : ''}</td><td><button class="lnk" data-act="wa-tar-apagar" data-id="${t.id}">Apagar</button></td></tr>`; }).join('')}</tbody></table></div>`
+      : '<p class="wa-nota">Nenhuma tarefa pendente.</p>'}</div>`;
+}
+function formTarefa(convId){
+  const f = WA.form;
+  return `<div class="wa-grade wa-tar-nova">
+    <label>Nova tarefa<input data-wa-f="ttitulo" value="${esc(f.ttitulo||'')}" maxlength="120" placeholder="Ex.: conferir averbação no banco"></label>
+    <label>Prazo<input type="datetime-local" data-wa-f="tprazo" value="${esc(f.tprazo||'')}"></label>
+    ${WA.equipe.length > 1 ? `<label>Responsável<select data-wa-f="tresp">${WA.equipe.map(p => `<option value="${esc(p.login)}"${(f.tresp||eu())===p.login?' selected':''}>${esc(p.nome)}${p.login===eu()?' (eu)':''}</option>`).join('')}</select></label>` : ''}
+    <label>Detalhes (opcional)<input data-wa-f="tdesc" value="${esc(f.tdesc||'')}" maxlength="300"></label>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-tar-salvar"${convId ? ` data-conv="${convId}"` : ''}>Adicionar tarefa</button></div></div>`;
+}
+function telaRecados(){
+  const ms = WA.recados.slice(-150);
+  return `<div class="wa-rel wa-recados">
+    <div class="wa-disp-cab"><div><h3>Recados da equipe</h3><p class="wa-nota">Chat interno: o cliente não vê. Mande para todos ou para uma pessoa.</p></div>
+      <div class="wa-online">${WA.equipe.map(p => `<span>${ponto(p.login)} ${esc(p.nome)}</span>`).join('')}</div></div>
+    <div class="wa-msgs wa-rec-lista">${ms.length ? ms.map(r => `<div class="wa-b ${r.de === eu() ? 'saida' : 'entrada'}"><small class="tag">${esc(nomeLogin(r.de))} → ${r.para ? esc(nomeLogin(r.para)) : 'todos'}</small><p>${esc(r.texto).replace(/\n/g,'<br>')}</p><small class="h">${quando(r.criado_em)}</small></div>`).join('') : '<p class="wa-vazio">Nenhum recado ainda.</p>'}</div>
+    <div class="wa-digitar"><select data-wa-f="rpara" aria-label="Para"><option value="">Para todos</option>${WA.equipe.filter(p => p.login !== eu()).map(p => `<option value="${esc(p.login)}"${WA.form.rpara===p.login?' selected':''}>${esc(p.nome)}</option>`).join('')}</select>
+      <textarea rows="2" data-wa-f="rtexto" placeholder="Escreva o recado">${esc(WA.form.rtexto||'')}</textarea><button class="btn pri" data-act="wa-rec-enviar">Enviar</button></div></div>`;
+}
+
+/* ---------- emoji, reagir, responder, encaminhar, contato, botões ---------- */
+const EMOJIS = '😀 😃 😄 😁 😊 🙂 😉 😍 🥰 😘 😅 😂 🤣 😇 🤗 🤔 😐 😕 😢 😭 😡 🙏 👍 👎 👏 🙌 💪 👊 🤝 👋 ✌️ 👌 ☝️ 👉 👀 ❤️ 💚 💙 💛 🧡 💜 ✅ ❌ ⚠️ ❗ ❓ ⭐ 🔥 🎉 🎁 💰 💵 💳 🏦 📄 📎 📷 📞 📲 ⏰ 📅 🕗 🏠 🚗 ✍️'.split(' ');
+const REACOES = ['👍','❤️','😂','😮','😢','🙏'];
+const painelEmoji = () => WA.emoji ? `<div class="wa-emojis" role="listbox">${EMOJIS.map(e => `<button type="button" data-act="wa-emoji-por" data-v="${e}">${e}</button>`).join('')}</div>` : '';
+const reacoesDe = id => { const m = {}; (WA.msgs[id]||[]).filter(x => x.tipo === 'reaction' && x.responde_a && x.texto).forEach(x => { (m[x.responde_a] = m[x.responde_a] || []).push(x); }); return m; };
+const porWamid = (id, w) => w ? (WA.msgs[id]||[]).find(x => x.wamid === w) : null;
+const resumoMsg = m => !m ? 'mensagem' : m.midia && m.midia.nome ? '📎 ' + m.midia.nome : (textoMsg(m) || '').slice(0, 120) || ({ image:'📷 Imagem', audio:'🎤 Áudio', video:'🎬 Vídeo', document:'📄 Documento' })[m.tipo] || 'mensagem';
+function inserirNoTexto(txt){
+  const t = document.querySelector('[data-wa-txt]'); if(!t) return;
+  const p = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, p) + txt + t.value.slice(t.selectionEnd ?? p);
+  WA.rascunho[WA.sel] = t.value; t.focus(); t.setSelectionRange(p + txt.length, p + txt.length);
+}
+function painelContato(c){
+  const f = WA.form, q = (f.cq || '').trim().toLowerCase(), qd = q.replace(/\D/g,'');
+  const cs = q.length < 2 ? [] : Object.values(st().clientes || {}).filter(x => (x.nome||'').toLowerCase().includes(q) || (qd.length >= 4 && foneCliente(x).includes(qd))).slice(0, 8);
+  return `<div class="wa-painel"><b>Enviar contato</b><small>Vai como cartão de contato no WhatsApp do cliente.</small>
+    <label>Buscar cliente do CRM<input data-wa-f="cq" data-wa-redraw value="${esc(f.cq||'')}" placeholder="nome ou telefone"></label>
+    ${cs.map(x => `<button class="lnk" data-act="wa-ctt-escolher" data-nome="${esc(x.nome||'')}" data-fone="${esc(foneCliente(x))}">${esc(x.nome||'')} · ${esc(fone(foneCliente(x)))}</button>`).join('')}
+    <div class="wa-grade"><label>Nome<input data-wa-f="cnome" value="${esc(f.cnome||'')}"></label><label>Telefone<input data-wa-f="cfone" value="${esc(f.cfone||'')}" placeholder="(35) 99999-9999"></label></div>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-ctt-enviar">Enviar contato</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+function painelBotoes(){
+  const f = WA.form; const bs = f.botoes || ['', ''];
+  return `<div class="wa-painel"><b>Mensagem com botões</b><small>Até 3 opções viram botões; de 4 a 10 viram uma lista. A resposta do cliente chega como texto. Só dentro da janela de 24h.</small>
+    <textarea rows="2" data-wa-f="btexto" placeholder="Ex.: Qual é o seu convênio?">${esc(f.btexto||'')}</textarea>
+    <div class="wa-grade">${bs.map((b, i) => `<label>Opção ${i+1}<input data-wa-bt="${i}" value="${esc(b)}" maxlength="${bs.length > 3 ? 24 : 20}"></label>`).join('')}</div>
+    <div class="wa-acoes">${bs.length < 10 ? `<button class="btn" data-act="wa-bt-mais">+ Opção</button>` : ''}<button class="btn pri" data-act="wa-bt-enviar">Enviar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+function painelEncaminhar(){
+  const f = WA.form, q = (f.eq || '').trim().toLowerCase(), m = (WA.msgs[WA.sel]||[]).find(x => x.id === f.msg);
+  const cs = WA.conversas.filter(c => c.id !== WA.sel && c.status !== 'encerrada' && !c.bloqueado_em && (!q || nomeConv(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g,'') || '#'))).slice(0, 12);
+  return `<div class="wa-painel"><b>Encaminhar mensagem</b><small>${esc(resumoMsg(m))}</small>
+    <label>Para qual conversa<input data-wa-f="eq" data-wa-redraw value="${esc(f.eq||'')}" placeholder="buscar nome ou telefone"></label>
+    <div class="wa-enc">${cs.map(c => `<button class="btn${f.para===c.id?' pri':''}" data-act="wa-enc-para" data-id="${c.id}" title="${janelaAberta(c) ? '' : 'Janela de 24h fechada: só modelo'}">${esc(nomeConv(c))}${janelaAberta(c) ? '' : ' 🔒'}</button>`).join('') || '<small>Nenhuma conversa aberta com esse nome.</small>'}</div>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-enc-enviar"${f.para ? '' : ' disabled'}>Encaminhar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+/* ---------- ligar a conversa a um cliente do CRM e retomar as atividades dele ---------- */
+const soDig = x => String(x || '').replace(/\D/g, '');
+const cpfCurto = c => { const d = soDig(c); return d.length === 11 ? `***.${d.slice(3,6)}.${d.slice(6,9)}-**` : ''; };
+function buscarClientes(q){
+  const t = (q || '').trim().toLowerCase(), d = soDig(q); if(t.length < 2) return [];
+  return Object.values(st().clientes || {}).filter(c => (c.nome || '').toLowerCase().includes(t)
+    || (d.length >= 4 && (soDig(c.cpf).includes(d) || soDig(foneCliente(c)).includes(d)))).slice(0, 10);
+}
+function painelCliente(c){
+  const f = WA.form, atual = c.cliente_id && (st().clientes || {})[c.cliente_id];
+  const pelo = buscarClientes(f.cliq == null ? fone(c.wa_id) : f.cliq);
+  return `<div class="wa-painel"><b>${atual ? 'Trocar o cliente desta conversa' : 'Ligar a um cliente do CRM'}</b>
+    <small>Depois de ligado, a conversa mostra as propostas, o retorno agendado e as tarefas do cliente, e as próximas conversas deste número já chegam ligadas a ele.</small>
+    ${atual ? `<div class="wa-faixa cinza wa-faixa-rt"><span>Ligada a <b>${esc(atual.nome || '')}</b> ${cpfCurto(atual.cpf)}</span><span><button class="lnk" data-act="wa-cli-desligar">Desligar</button></span></div>` : ''}
+    <label>Buscar por nome, CPF ou telefone<input data-wa-f="cliq" data-wa-redraw value="${esc(f.cliq == null ? fone(c.wa_id) : f.cliq)}" placeholder="Ex.: Maria, 123.456 ou 35 99999"></label>
+    <div class="wa-enc">${pelo.map(x => `<button class="btn${x.id === c.cliente_id ? ' pri' : ''}" data-act="wa-cli-escolher" data-id="${esc(x.id)}">${esc(x.nome || 'Sem nome')} <small>${cpfCurto(x.cpf)} ${esc(fone(foneCliente(x)))}</small></button>`).join('') || '<small>Nenhum cliente encontrado. Digite pelo menos 2 letras do nome ou 4 números do CPF ou telefone.</small>'}</div>
+    <div class="wa-acoes"><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+}
+// Último atendimento do CRM com retorno agendado
+const retornoCrm = cid => { const l = Object.values(st().atendimentos || {}).filter(a => a.clienteId === cid).sort((a, b) => (b.em || '').localeCompare(a.em || '')); return l[0] && l[0].retorno ? l[0] : null; };
+const propAberta = p => { try { return typeof catDe === 'function' ? !['averbada', 'cancelada', 'paga'].includes(catDe(p.status)) : true; } catch(_){ return true; } };
+function proximasAtividades(c, cli){
+  if(!cli) return '';
+  const convs = WA.conversas.filter(x => x.cliente_id === cli.id).map(x => x.id);
+  const props = Object.values(st().propostas || {}).filter(p => p.clienteId === cli.id && propAberta(p));
+  const tars = WA.tarefas.filter(t => convs.includes(t.conversa_id));
+  const rcrm = retornoCrm(cli.id);
+  const rts = WA.retornos.filter(r => convs.includes(r.conversa_id) && r.conversa_id !== c.id);
+  const itens = [
+    ...(rcrm ? [`<span class="${rcrm.retorno < new Date().toISOString() ? 'venc' : ''}">📅 Retorno no CRM ${quando(rcrm.retorno)} <small>(${esc(rcrm.status || '')}${rcrm.obs ? ': ' + esc(rcrm.obs.slice(0, 60)) : ''})</small></span>`] : []),
+    ...props.slice(0, 3).map(p => `<span>📄 Proposta ${esc(String(p.numero || p.codigo || ''))} ${esc(p.banco || '')} · <b>${esc(p.status || '')}</b></span>`),
+    ...(props.length > 3 ? [`<span>+${props.length - 3} propostas</span>`] : []),
+    ...tars.slice(0, 3).map(t => `<span class="${t.prazo && t.prazo < new Date().toISOString() ? 'venc' : ''}">☑️ ${esc(t.titulo)}${t.prazo ? ' · ' + quando(t.prazo) : ''}</span>`),
+    ...rts.slice(0, 2).map(r => `<span>⏰ Retorno ${quando(r.quando)}${r.texto ? ': ' + esc(r.texto) : ''}</span>`),
+  ];
+  if(!itens.length) return '';
+  return `<div class="wa-proximas"><b>Próximas atividades de ${esc((cli.nome || '').split(' ')[0])}</b>${itens.join('')}</div>`;
+}
+function blocoAtendCrm(c){
+  const f = WA.form, C = typeof cad === 'function' ? cad() : {}, sts = (C.statusAtend || []).map(x => x.nome);
+  const rt = WA.retornos.find(r => r.conversa_id === c.id);
+  return `<fieldset class="wa-crm-at"><label class="wa-chk"><input type="checkbox" data-wa-f="crmAt" data-wa-chk${f.crmAt !== false ? ' checked' : ''}> Registrar atendimento na ficha do cliente</label>
+    ${f.crmAt !== false ? `<div class="wa-grade"><label>Status do atendimento<select data-wa-f="crmSt"><option value="">Escolha…</option>${sts.map(x => `<option${f.crmSt === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <label>Próximo contato (opcional)<input type="datetime-local" data-wa-f="crmRet" value="${esc(f.crmRet != null ? f.crmRet : (rt ? new Date(new Date(rt.quando).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : ''))}"></label></div>` : ''}</fieldset>`;
+}
+async function registrarAtendCrm(id){
+  const f = WA.form, c = WA.conversas.find(x => x.id === id);
+  if(!c || !c.cliente_id || f.crmAt === false || typeof gravar !== 'function') return;
+  const C = typeof cad === 'function' ? cad() : {};
+  const status = f.crmSt || ((C.statusAtend || []).find(x => x.nome === f.motivo) || {}).nome || f.motivo;
+  const ret = f.crmRet != null ? f.crmRet : (() => { const r = WA.retornos.find(x => x.conversa_id === id); return r ? r.quando : ''; })();
+  const a = { clienteId:c.cliente_id, campanhaId:'', status, forma:'WhatsApp',
+    obs:[`Conversa no WhatsApp${c.protocolo ? ' (protocolo ' + c.protocolo + ')' : ''} encerrada: ${f.motivo}`, f.obs].filter(Boolean).join('. '),
+    retorno: ret ? new Date(ret).toISOString() : '', por: typeof meuNome === 'function' ? meuNome() : nomeLogin(eu()), porId: typeof autor === 'function' ? autor() : eu(), em:new Date().toISOString() };
+  try { await gravar('atendimentos', typeof novoId === 'function' ? novoId() : Date.now().toString(36), a); aviso('Atendimento registrado na ficha do cliente.'); } catch(e){ aviso('Conversa encerrada, mas não consegui registrar o atendimento na ficha: ' + (e.message || e), true); }
+}
+async function ligarCliente(cid){
+  const id = WA.sel, c = WA.conversas.find(x => x.id === id); if(!c) return;
+  const r = await sb.rpc('wa_ligar_cliente', { p_conversa:id, p_cliente:cid || null });
+  if(r.error && /function|does not exist|schema cache/i.test(r.error.message)) return atualizar(id, { cliente_id: cid || null }).then(() => { WA.acao = null; WA.form = {}; redesenha(); });
+  if(r.error) return aviso(r.error.message, true);
+  WA.conversas.forEach(x => { if(x.id === id || (cid && !x.cliente_id && x.wa_id === c.wa_id)) x.cliente_id = cid || null; });
+  WA.acao = null; WA.form = {}; aviso(cid ? 'Conversa ligada ao cliente.' : 'Cliente desligado da conversa.'); redesenha();
+}
+Object.assign(window.WA_ACTS, {
+  'wa-cli-escolher': el => ligarCliente(el.dataset.id),
+  'wa-cli-desligar': () => { if(confirm('Desligar esta conversa do cliente?')) ligarCliente(null); },
+});
+function painelBloquear(c){
+  return `<div class="wa-painel"><b>Bloquear contato</b><small>A conversa é encerrada e mensagens novas deste número ficam guardadas, mas não abrem atendimento nem avisam ninguém.</small>
+    <label>Motivo<input data-wa-f="bmotivo" value="${esc(WA.form.bmotivo||'')}" placeholder="Ex.: ofensivo, spam, pediu para não ser contatado"></label>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-bloquear">Bloquear</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+
+/* ---------- copiloto (14 ações) ---------- */
+const COPILOTO = [['corrigir','✏️ Corrigir texto','r'],['formal','👔 Mais formal','r'],['amigavel','🤝 Mais amigável','r'],['curto','✂️ Mais curto','r'],['traduzir','🌐 Traduzir','r'],
+  ['acalmar','🕊️ Acalmar cliente','s'],['contraproposta','💬 Contraproposta','s'],['objecao','🛡️ Contornar objeção','s'],['followup','🔁 Retomar contato','s'],['documentos','📄 Pedir documentos','s'],['proximo','➡️ Próximo passo','s'],
+  ['previsao','📈 Previsão de fechamento','a'],['qualificar','🎯 Qualificar lead','a'],['sentimento','🌡️ Humor do cliente','a']];
+function painelCopiloto(){
+  const r = WA.ia.copiloto;
+  return `<div class="wa-painel nota"><b>✨ Copiloto</b><small>As de cima reescrevem o que está na caixa de texto. As do meio sugerem uma resposta. As de baixo são só para você.</small>
+    ${['r','s','a'].map(g => `<div class="wa-cop">${COPILOTO.filter(x => x[2] === g).map(([k, t]) => `<button class="btn${r && r.modo === k ? ' pri' : ''}" data-act="wa-cop" data-v="${k}"${r && r.carregando ? ' disabled' : ''}>${t}</button>`).join('')}</div>`).join('')}
+    ${r ? r.carregando ? '<p class="prev">Pensando…</p>' : r.texto ? `<p class="prev">${esc(r.texto)}</p>${r.tipo !== 'analisar' ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-cop-usar">Usar na mensagem</button></div>` : `<div class="wa-acoes"><button class="btn" data-act="wa-cop-nota">Salvar como nota interna</button></div>`}` : '' : ''}
+    <div class="wa-acoes"><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+}
+
+/* ---------- cartão do funil: tarefas, produtos, observações, histórico ---------- */
+function painelCartao(c){
+  const aba = WA.form.aba || 'tarefas', prods = c.produtos || [];
+  const abas = [['tarefas', `📋 Tarefas (${tarefasDe(c.id).length})`], ['produtos', `📦 Produtos (${prods.length})`], ['obs', '🗒️ Observações'], ['hist', '🕑 Histórico']];
+  let corpo = '';
+  if(aba === 'tarefas') corpo = `${tarefasDe(c.id).map(t => `<label class="wa-chk"><input type="checkbox" data-act="wa-tar-feita" data-id="${t.id}"> <span>${esc(t.titulo)}${t.prazo ? ` <small class="${new Date(t.prazo) <= new Date() ? 'venc' : ''}">até ${quando(t.prazo)}</small>` : ''} <small>· ${esc(nomeLogin(t.responsavel))}</small></span></label>`).join('') || '<small>Nenhuma tarefa pendente.</small>'}${formTarefa(c.id)}`;
+  else if(aba === 'produtos') corpo = `${prods.map((p, i) => `<div class="wa-prod"><span>${esc(p.nome)}</span><b>${dinheiro(p.valor) || ''}</b><button class="lnk" data-act="wa-prod-rm" data-i="${i}">Tirar</button></div>`).join('') || '<small>Nenhum produto.</small>'}
+    <div class="wa-grade"><label>Produto<input data-wa-f="pnome" list="wa-prods" value="${esc(WA.form.pnome||'')}" placeholder="Ex.: Portabilidade INSS"></label><label>Valor<input data-wa-f="pvalor" inputmode="decimal" value="${esc(WA.form.pvalor||'')}" placeholder="R$ 0"></label></div>
+    <datalist id="wa-prods">${['Empréstimo novo','Portabilidade','Refinanciamento','Portabilidade + refin','Cartão consignado (RMC)','Cartão benefício (RCC)','Saque-aniversário FGTS'].map(x => `<option value="${x}">`).join('')}</datalist>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-prod-add">Adicionar produto</button></div>`;
+  else if(aba === 'obs') corpo = `<textarea rows="4" data-wa-f="obs" placeholder="Anotações do lead (o cliente não vê)">${esc(WA.form.obs ?? c.obs ?? '')}</textarea><div class="wa-acoes"><button class="btn pri" data-act="wa-obs-salvar">Salvar observações</button></div>`;
+  else corpo = (WA.notas[c.id]||[]).filter(n => n.tipo === 'evento').slice().reverse().map(n => `<div class="wa-hist"><b>${esc(n.texto)}</b><small>${esc(nomeLogin(n.autor) || 'sistema')} · ${quando(n.criado_em)}</small></div>`).join('') || '<small>Nada registrado ainda.</small>';
+  return `<div class="wa-painel"><div class="wa-filtros wa-rel-per">${abas.map(([k, t]) => `<button class="${aba===k?'on':''}" data-act="wa-aba" data-v="${k}">${t}</button>`).join('')}</div>${corpo}
+    <div class="wa-acoes"><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+}
+
+/* ---------- ajustes novos: horário, automáticos, departamentos, acesso, robô, modelos ---------- */
+function blocoHorario(h, pre){
+  return `<div class="wa-horario">${DIAS.map((d, i) => { const f = (h[i] || h[String(i)] || [])[0];
+    return `<label class="wa-chk"><input type="checkbox" data-wa-h="${pre}:${i}:on"${f ? ' checked' : ''}> <span>${d}</span>
+      <input type="time" data-wa-h="${pre}:${i}:ini" value="${esc(f ? f[0] : '08:00')}"${f ? '' : ' disabled'}> às <input type="time" data-wa-h="${pre}:${i}:fim" value="${esc(f ? f[1] : '18:00')}"${f ? '' : ' disabled'}></label>`; }).join('')}</div>`;
+}
+const lerHorario = pre => { const h = {}; for(let i = 0; i < 7; i++){ const on = document.querySelector(`[data-wa-h="${pre}:${i}:on"]`);
+  if(on && on.checked){ const a = document.querySelector(`[data-wa-h="${pre}:${i}:ini"]`).value, b = document.querySelector(`[data-wa-h="${pre}:${i}:fim"]`).value; if(a && b && a < b) h[i] = [[a, b]]; } } return h; };
+function cadMais(ed){
+  if(!WA.temCfg) return `<div class="wa-conta"><h3>Horário, automáticos e departamentos</h3><p class="wa-nota">Falta rodar o SQL novo no banco para ligar estas opções.</p></div>`;
+  const c = WA.cfg, dis = ed ? '' : ' disabled', chk = (k, t, dica) => `<label class="wa-chk"><input type="checkbox" data-wa-cfg="${k}"${c[k] ? ' checked' : ''}${dis}> <span>${t}${dica ? `<small> ${dica}</small>` : ''}</span></label>`;
+  const tps = WA.templates;
+  return `<div class="wa-conta"><h3>Horário de funcionamento e mensagens automáticas</h3>
+      <p class="wa-nota">Fora deste horário o cliente recebe a mensagem automática (uma vez a cada ${c.fora_intervalo_h || 12}h). Use {nome} e {protocolo}.</p>
+      ${blocoHorario(c.horario || {}, 'func')}
+      ${chk('fora_ativo', 'Mandar mensagem fora do horário')}
+      <label>Mensagem fora do horário<textarea rows="3" data-wa-cfgt="fora_msg"${dis}>${esc(c.fora_msg || '')}</textarea></label>
+      <label>Repetir o aviso para o mesmo cliente depois de (horas)<input type="number" min="1" max="72" data-wa-cfgt="fora_intervalo_h" value="${esc(c.fora_intervalo_h || 12)}"${dis}></label>
+      ${chk('assinar', 'Mandar o nome do atendente junto com as mensagens', '(o cliente vê "*Ana:*" antes do texto)')}
+      ${chk('distribuir', 'Distribuir conversas novas automaticamente', '(para quem está online, com menos conversas abertas; respeita o departamento)')}
+      ${chk('triagem_ativa', 'Perguntar o assunto antes de distribuir (menu com os departamentos)')}
+      <label>Texto do menu de triagem<input data-wa-cfgt="triagem_msg" value="${esc(c.triagem_msg || '')}" placeholder="Olá {nome}! Para agilizar, responda com o número do assunto:"${dis}></label>
+      ${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-cfg-salvar">Salvar</button></div>` : ''}</div>
+    <div class="wa-conta"><h3>Departamentos (${WA.deps.length})</h3><p class="wa-nota">Cada conversa pode ter um departamento. A triagem e a distribuição usam os membros de cada um.</p>
+      ${WA.deps.map(d => linhaDep(d, ed)).join('')}${ed ? linhaDep({}, ed) : ''}</div>
+    <div class="wa-conta"><h3>Horário de acesso por pessoa</h3><p class="wa-nota">Fora do horário, a pessoa não consegue abrir a tela de Conversas. Quem edita o atendimento não é bloqueado.</p>
+      ${WA.equipe.map(p => { const a = (c.acesso || {})[p.login]; return `<details class="wa-acesso"${a ? ' open' : ''}><summary>${esc(p.nome)} <small>${a ? 'horário próprio' : 'livre'}</small></summary>
+        ${blocoHorario(a || {}, 'ac-' + p.login)}${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-acesso-salvar" data-l="${esc(p.login)}">Salvar</button>${a ? `<button class="btn" data-act="wa-acesso-livre" data-l="${esc(p.login)}">Deixar livre</button>` : ''}</div>` : ''}</details>`; }).join('')}</div>
+    <div class="wa-conta"><h3>Robô de IA</h3><p class="wa-nota">Responde sozinho as conversas que ainda não têm atendente, até alguém assumir ou o cliente pedir uma pessoa. Usa a chave da OpenAI (gasta créditos). Fica desligado até você ligar.</p>
+      ${chk('ia_auto', 'Ligar o robô de IA')}
+      <label>Instruções para o robô<textarea rows="4" data-wa-cfgt="ia_instrucoes" placeholder="Ex.: Pergunte o convênio (INSS, SIAPE...), se quer empréstimo novo ou portabilidade, e peça o contracheque ou extrato. Não fale de taxas."${dis}>${esc(c.ia_instrucoes || '')}</textarea></label>
+      <label>Máximo de respostas do robô por atendimento<input type="number" min="1" max="30" data-wa-cfgt="ia_max_respostas" value="${esc(c.ia_max_respostas || 6)}"${dis}></label>
+      ${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-cfg-salvar">Salvar</button></div>` : ''}</div>
+    ${tps.length && 'ativo' in tps[0] ? `<div class="wa-conta"><h3>Modelos aprovados (${tps.length})</h3><p class="wa-nota">Desativar esconde o modelo da equipe sem apagar na Meta. A descrição aparece na hora de escolher.</p>
+      ${tps.map(t => `<div class="wa-et wa-tpl" data-id="${t.id}"><input type="checkbox" name="ativo"${t.ativo !== false ? ' checked' : ''} aria-label="Ativo"${dis}><span><b>${esc(t.nome)}</b><small>${esc((t.corpo||'').slice(0, 90))}</small></span>
+        <input name="descricao" value="${esc(t.descricao || '')}" placeholder="Quando usar" maxlength="120"${dis}>${ed ? `<button class="btn" data-act="wa-tpl-salvar">Salvar</button>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+const linhaDep = (d, ed) => `<div class="wa-dep" data-id="${d.id||''}"><div class="wa-et"><input type="color" name="cor" value="${esc(d.cor||'#0B7F66')}"${ed?'':' disabled'}>
+  <input name="nome" value="${esc(d.nome||'')}" placeholder="Novo departamento" maxlength="40"${ed?'':' disabled'}>
+  ${ed ? `<button class="btn${d.id?'':' pri'}" data-act="wa-dep-salvar">${d.id ? 'Salvar' : 'Adicionar'}</button>${d.id ? `<button class="btn" data-act="wa-dep-apagar">Apagar</button>` : '<span></span>'}` : ''}</div>
+  ${d.id ? `<div class="wa-dep-membros">${WA.equipe.map(p => `<label class="wa-chk"><input type="checkbox" name="membro" value="${esc(p.login)}"${(d.membros||[]).includes(p.login) ? ' checked' : ''}${ed?'':' disabled'}> ${esc(p.nome)}</label>`).join('')}</div>` : ''}</div>`;
+
+// Horário de acesso desta pessoa (quem edita o atendimento não é bloqueado)
+function foraDoAcesso(){
+  const a = WA.cfg && WA.cfg.acesso && WA.cfg.acesso[eu()]; if(!a || podeEquipe() || souMaster()) return false;
+  const d = new Date(), f = (a[d.getDay()] || a[String(d.getDay())] || [])[0]; if(!f) return true;
+  const hm = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); return hm < f[0] || hm >= f[1];
+}
+
+/* ---------- planilha para o Excel (relatórios) ---------- */
+function baixarCsv(nome, linhas){
+  const cel = v => { v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const txt = '﻿' + linhas.map(l => l.map(cel).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type:'text/csv;charset=utf-8' })); a.download = nome; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function exportarRel(){
+  const d = WA.rel.dados, x = WA.rel.extra; if(!d) return;
+  const [de, ate] = periodoRel(), dt = v => v.toLocaleDateString('pt-BR');
+  const L = [['Relatório de atendimento', `${dt(de)} a ${dt(new Date(ate.getTime() - 1))}`], [],
+    ['Conversas novas', d.novas], ['Mensagens recebidas', d.recebidas], ['Mensagens enviadas', d.enviadas], ['Tempo típico de resposta', tempo(d.mediana_seg)], ['Clientes sem resposta', d.sem_resposta], [],
+    ['Atendente','Conversas','Mensagens enviadas','Tempo típico de resposta','Respondidas','Encerradas','Nota média','Avaliações'],
+    ...d.atendentes.map(a => [nomeLogin(a.login), a.conversas, a.enviadas, tempo(a.mediana_seg), a.respondidas, a.encerradas, a.nota_media != null ? String(a.nota_media).replace('.', ',') : '', a.notas]), [],
+    ['Motivo de encerramento','Quantidade'], ...d.motivos.map(m => [m.motivo, m.qtd]), [],
+    ['Etapa do funil','Entraram'], ...d.etapas.map(e => [e.etapa, e.qtd]), [],
+    ['Nota','Quantidade'], ...d.notas.map(n => [n.nota, n.qtd])];
+  if(x){ L.push([], ['Tempo até o primeiro atendimento', tempo(x.espera_mediana_seg)], ['Duração típica do atendimento', tempo(x.duracao_mediana_seg)], [],
+    ['Hora do dia','Mensagens recebidas'], ...x.horas.map(h => [h.h + 'h', h.qtd]), [], ['Dia da semana','Mensagens recebidas'], ...x.dias.map(h => [DIAS[h.d], h.qtd]), [],
+    ['Origem do contato','Conversas'], ...x.origens.map(o => [o.origem, o.qtd]), [], ['Departamento','Atendimentos','Encerrados'], ...x.departamentos.map(o => [o.nome, o.abertas, o.encerradas])); }
+  baixarCsv(`atendimento-${de.toISOString().slice(0,10)}.csv`, L);
+}
+function relExtra(x){
+  if(!x) return '';
+  const barras = (itens, rot) => { const max = Math.max(1, ...itens.map(i => i.qtd)); return itens.map(i => `<div class="wa-barra"><span>${esc(rot(i))}</span><i style="width:${Math.max(3, i.qtd/max*100)}%;background:var(--accent,#0B7F66)"></i><b>${i.qtd}</b></div>`).join(''); };
+  const horas = Array.from({ length:24 }, (_, h) => ({ h, qtd:(x.horas.find(i => i.h === h) || {}).qtd || 0 })).filter(i => i.qtd || (i.h >= 7 && i.h <= 21));
+  return `<div class="wa-nums">${[[tempo(x.espera_mediana_seg), 'até o primeiro atendimento', 'Mediana entre o cliente chegar e um atendente responder (sem contar mensagens automáticas).'], [tempo(x.duracao_mediana_seg), 'duração típica do atendimento', 'Mediana entre abrir e encerrar.']].map(([v, t, d]) => `<div class="wa-num" title="${esc(d)}"><b>${v}</b><small>${t}</small></div>`).join('')}</div>
+    <div class="wa-rel-cols">
+      <div><h4>Horários de pico (mensagens recebidas)</h4>${barras(horas, i => i.h + 'h')}</div>
+      <div><h4>Dias da semana</h4>${barras(Array.from({ length:7 }, (_, d) => ({ d, qtd:(x.dias.find(i => i.d === d) || {}).qtd || 0 })), i => DIAS[i.d])}</div>
+      <div><h4>De onde vieram os contatos</h4>${x.origens.length ? barras(x.origens, i => i.origem) : '<p class="wa-nota">Nenhuma conversa nova.</p>'}</div>
+      <div><h4>Por departamento</h4>${x.departamentos.length ? barras(x.departamentos.map(i => ({ ...i, qtd:i.abertas })), i => i.nome) : '<p class="wa-nota">Sem atendimentos.</p>'}</div>
+      <div><h4>Equipe agora</h4>${x.online.length ? x.online.map(p => `<div>${ponto(p.login)} ${esc(nomeLogin(p.login))}</div>`).join('') : '<p class="wa-nota">Ninguém registrou presença ainda.</p>'}</div>
+    </div>`;
+}
+
+const ACTS_MAIS = {
+  'wa-som': async () => { WA.som = !WA.som; try { localStorage.setItem('wa-som', WA.som ? '1' : '0'); } catch(_){}
+    if(WA.som && 'Notification' in window && Notification.permission === 'default'){ try { await Notification.requestPermission(); } catch(_){} }
+    if(WA.som) bip(); aviso(WA.som ? 'Avisos de mensagem nova ligados.' : 'Avisos desligados.'); redesenha(); },
+  'wa-meu-status': el => { WA.meuStatus = el.dataset.v; try { localStorage.setItem('wa-status', WA.meuStatus); } catch(_){}
+    sb.rpc('wa_presenca_marcar', { p_status: WA.meuStatus }).then(r => { if(r.error) aviso(r.error.message, true); }); redesenha(); },
+  'wa-emoji': () => { WA.emoji = !WA.emoji; redesenha(); },
+  'wa-emoji-por': el => { inserirNoTexto(el.dataset.v); },
+  'wa-reagir': el => { WA.reagir = WA.reagir === el.dataset.id ? null : el.dataset.id; redesenha(); },
+  'wa-reagir-com': async el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === WA.reagir); WA.reagir = null; redesenha(); if(!m) return;
+    if(!m.wamid) return aviso('Esta mensagem ainda não tem confirmação da Meta. Tente daqui a pouco.', true);
+    await enviar({ conversa_id:WA.sel, reacao:{ wamid:m.wamid, emoji:el.dataset.v } }); },
+  'wa-responder': el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === el.dataset.id); if(!m || !m.wamid) return aviso('Esta mensagem não pode ser citada.', true);
+    WA.resp[WA.sel] = m; redesenha(); requestAnimationFrame(() => { const t = document.querySelector('[data-wa-txt]'); if(t) t.focus(); }); },
+  'wa-resp-tirar': () => { delete WA.resp[WA.sel]; redesenha(); },
+  'wa-encaminhar': el => { WA.acao = 'encaminhar'; WA.form = { msg:el.dataset.id }; redesenha(); },
+  'wa-enc-para': el => { WA.form.para = el.dataset.id; redesenha(); },
+  'wa-enc-enviar': async el => { const f = WA.form, m = (WA.msgs[WA.sel]||[]).find(x => x.id === f.msg), alvo = WA.conversas.find(c => c.id === f.para); if(!m || !alvo) return;
+    if(!janelaAberta(alvo)) return aviso('A janela de 24h dessa conversa está fechada. Só dá para mandar modelo aprovado.', true);
+    el.disabled = true; let ok;
+    if(m.midia && m.midia.caminho) ok = await enviar({ conversa_id:alvo.id, midia:{ caminho:m.midia.caminho, mime:m.midia.mime, nome:m.midia.nome }, texto:m.texto && !/^(📷|🎬|🎤|📄)/.test(m.texto) ? m.texto : null });
+    else ok = await enviar({ conversa_id:alvo.id, texto:textoMsg(m) });
+    if(ok){ aviso('Mensagem encaminhada para ' + nomeConv(alvo) + '.'); WA.acao = null; WA.form = {}; redesenha(); } else el.disabled = false; },
+  'wa-ctt-iniciar': async el => { const f = el.dataset.fone.replace(/\D/g,''); const chave = x => x.replace(/\D/g,'').replace(/^55/, '').replace(/^(\d\d)9(\d{8})$/, '$1$2');
+    const ex = WA.conversas.find(c => chave(c.wa_id) === chave(f)); WA.pop = false; WA.modo = 'lista';
+    if(ex) return abrir(ex.id); WA.nova = { conta_id:(WA.contas[0]||{}).id, telefone:f, cliente_id:null }; WA.sel = null; redesenha(); },
+  'wa-ctt-escolher': el => { WA.form.cnome = el.dataset.nome; WA.form.cfone = el.dataset.fone; WA.form.cq = ''; redesenha(); },
+  'wa-ctt-enviar': async el => { const f = WA.form; if(!(f.cnome||'').trim() || (f.cfone||'').replace(/\D/g,'').length < 10) return aviso('Preencha nome e telefone com DDD.', true);
+    el.disabled = true; if(await enviar({ conversa_id:WA.sel, contato:{ nome:f.cnome.trim(), telefone:f.cfone } })){ WA.acao = null; WA.form = {}; redesenha(); } else el.disabled = false; },
+  'wa-bt-mais': () => { const f = WA.form; f.botoes = [...(f.botoes || ['', '']), '']; redesenha(); },
+  'wa-bt-enviar': async el => { const f = WA.form, bs = (f.botoes || []).map(x => x.trim()).filter(Boolean);
+    if(!(f.btexto||'').trim() || !bs.length) return aviso('Escreva o texto e pelo menos uma opção.', true);
+    el.disabled = true; if(await enviar({ conversa_id:WA.sel, texto:f.btexto.trim(), botoes:bs })){ WA.acao = null; WA.form = {}; redesenha(); } else el.disabled = false; },
+  'wa-bloquear': async el => { const m = (WA.form.bmotivo||'').trim(); if(!m) return aviso('Escreva o motivo.', true); el.disabled = true;
+    if(await rpc('wa_bloquear', { p_conversa:WA.sel, p_motivo:m, p_bloquear:true }, 'Contato bloqueado.')){ WA.acao = null; await recarregarConversa(WA.sel); } else el.disabled = false; },
+  'wa-desbloquear': async () => { if(!confirm('Desbloquear este contato?')) return; if(await rpc('wa_bloquear', { p_conversa:WA.sel, p_motivo:null, p_bloquear:false }, 'Contato desbloqueado.')) await recarregarConversa(WA.sel); },
+  'wa-busca': () => { const id = WA.sel; if(WA.busca[id] != null) delete WA.busca[id]; else WA.busca[id] = ''; redesenha(); requestAnimationFrame(() => { const i = document.querySelector('[data-wa-busca]'); if(i) i.focus(); }); },
+  'wa-vel': () => { WA.vel = WA.vel === 1 ? 1.5 : WA.vel === 1.5 ? 2 : 1; document.querySelectorAll('.wa-b audio').forEach(a => { a.playbackRate = WA.vel; }); redesenha(); },
+  'wa-dep': () => {},
+  'wa-cop': async el => { const id = WA.sel, modo = el.dataset.v; const g = (COPILOTO.find(x => x[0] === modo) || [])[2];
+    WA.ia.copiloto = { modo, carregando:true }; redesenha();
+    const r = await chamarIA({ acao:'copiloto', conversa_id:id, modo, rascunho: g === 'r' ? (WA.rascunho[id]||'') : undefined });
+    WA.ia.copiloto = r ? { modo, texto:r.texto, tipo:r.tipo } : null; redesenha(); },
+  'wa-cop-usar': () => { const r = WA.ia.copiloto; if(!r) return; WA.rascunho[WA.sel] = r.texto; WA.acao = null; WA.ia.copiloto = null; redesenha();
+    requestAnimationFrame(() => { const t = document.querySelector('[data-wa-txt]'); if(t){ t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); },
+  'wa-cop-nota': async () => { const r = WA.ia.copiloto; if(!r) return; const t = (COPILOTO.find(x => x[0] === r.modo) || [])[1] || 'Copiloto';
+    if(await rpc('wa_nota', { p_conversa:WA.sel, p_texto:t.replace(/^\S+\s/, '') + ': ' + r.texto }, 'Salvo como nota.')){ WA.acao = null; WA.ia.copiloto = null; await recarregarConversa(WA.sel); } },
+  'wa-aba': el => { WA.form = { aba:el.dataset.v }; redesenha(); },
+  'wa-tar-filtro': el => { WA.filtroTar = el.dataset.v; redesenha(); },
+  'wa-tar-salvar': async el => { const f = WA.form, titulo = (f.ttitulo||'').trim(); if(!titulo) return aviso('Escreva a tarefa.', true);
+    const prazo = f.tprazo ? new Date(f.tprazo) : null; el.disabled = true;
+    const r = await sb.from('wa_tarefas').insert({ titulo, descricao:(f.tdesc||'').trim() || null, prazo: prazo && !isNaN(prazo) ? prazo.toISOString() : null, responsavel:f.tresp || eu(), conversa_id:el.dataset.conv || null });
+    if(r.error){ el.disabled = false; return aviso(r.error.message, true); }
+    aviso('Tarefa criada.'); WA.form = { aba:f.aba }; await recarregarTarefas(); },
+  'wa-tar-feita': async el => { const r = await sb.from('wa_tarefas').update({ feita_em:new Date().toISOString() }).eq('id', el.dataset.id);
+    if(r.error) return aviso(r.error.message, true); WA.tarefas = WA.tarefas.filter(t => t.id !== el.dataset.id); aviso('Tarefa concluída.'); redesenha(); },
+  'wa-tar-apagar': async el => { if(!confirm('Apagar esta tarefa?')) return; const r = await sb.from('wa_tarefas').delete().eq('id', el.dataset.id);
+    if(r.error) return aviso(r.error.message, true); WA.tarefas = WA.tarefas.filter(t => t.id !== el.dataset.id); redesenha(); },
+  'wa-abrir-lista': el => { WA.modo = 'lista'; WA.cad = false; abrir(el.dataset.id); },
+  'wa-rec-enviar': async el => { const f = WA.form, texto = (f.rtexto||'').trim(); if(!texto) return; el.disabled = true;
+    const r = await sb.from('wa_recados').insert({ texto, para:f.rpara || null }).select().single(); el.disabled = false;
+    if(r.error) return aviso(r.error.message, true); if(!WA.recados.some(x => x.id === r.data.id)) WA.recados.push(r.data); f.rtexto = ''; redesenha();
+    requestAnimationFrame(() => { const l = document.querySelector('.wa-rec-lista'); if(l) l.scrollTop = l.scrollHeight; }); },
+  'wa-prod-add': async () => { const c = WA.conversas.find(x => x.id === WA.sel), f = WA.form; const nome = (f.pnome||'').trim(); if(!c || !nome) return aviso('Escreva o produto.', true);
+    const s = (f.pvalor||'').replace(/[^\d,.-]/g,''); const valor = s ? Number(s.replace(/\./g,'').replace(',','.')) : null;
+    await salvarCartao(c, { produtos:[...(c.produtos||[]), { nome, valor: isFinite(valor) ? valor : null }] }); WA.form = { aba:'produtos' }; redesenha(); },
+  'wa-prod-rm': async el => { const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return; const p = (c.produtos||[]).slice(); p.splice(+el.dataset.i, 1); await salvarCartao(c, { produtos:p }); redesenha(); },
+  'wa-obs-salvar': async () => { const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return; await salvarCartao(c, { obs:(WA.form.obs ?? c.obs ?? '').trim() || null }); aviso('Observações salvas.'); redesenha(); },
+  'wa-cfg-salvar': async el => { const c = { ...WA.cfg }; delete c._novo; delete c.atualizado_em;
+    document.querySelectorAll('[data-wa-cfg]').forEach(i => { c[i.dataset.waCfg] = i.checked; });
+    document.querySelectorAll('[data-wa-cfgt]').forEach(i => { const k = i.dataset.waCfgt; c[k] = i.type === 'number' ? (+i.value || null) : (i.value.trim() || null); });
+    if(document.querySelector('[data-wa-h^="func:"]')) c.horario = lerHorario('func');
+    if(c.fora_ativo && !c.fora_msg) return aviso('Escreva a mensagem de fora do horário.', true);
+    if(c.triagem_ativa && !WA.deps.length) return aviso('Crie pelo menos um departamento antes de ligar a triagem.', true);
+    el.disabled = true; const r = await sb.from('wa_config').upsert({ ...c, empresa_id:c.empresa_id || (WA.contas[0]||{}).empresa_id, atualizado_em:new Date().toISOString() }).select().single(); el.disabled = false;
+    if(r.error) return aviso(r.error.message, true); WA.cfg = r.data; aviso('Ajustes salvos.'); redesenha(); },
+  'wa-acesso-salvar': async el => { const l = el.dataset.l, h = lerHorario('ac-' + l); const ac = { ...(WA.cfg.acesso || {}), [l]: h };
+    const r = await sb.from('wa_config').upsert({ ...semExtras(WA.cfg), empresa_id:WA.cfg.empresa_id || (WA.contas[0]||{}).empresa_id, acesso:ac }).select().single();
+    if(r.error) return aviso(r.error.message, true); WA.cfg = r.data; aviso('Horário de acesso salvo.'); redesenha(); },
+  'wa-acesso-livre': async el => { const ac = { ...(WA.cfg.acesso || {}) }; delete ac[el.dataset.l];
+    const r = await sb.from('wa_config').upsert({ ...semExtras(WA.cfg), empresa_id:WA.cfg.empresa_id || (WA.contas[0]||{}).empresa_id, acesso:ac }).select().single();
+    if(r.error) return aviso(r.error.message, true); WA.cfg = r.data; aviso('Acesso livre.'); redesenha(); },
+  'wa-dep-salvar': async el => { const box = el.closest('.wa-dep'), id = box.dataset.id, nome = box.querySelector('[name=nome]').value.trim(), cor = box.querySelector('[name=cor]').value;
+    if(!nome) return aviso('Dê um nome ao departamento.', true);
+    const membros = [...box.querySelectorAll('[name=membro]:checked')].map(i => i.value);
+    const r = id ? await sb.from('wa_departamentos').update({ nome, cor, membros }).eq('id', id) : await sb.from('wa_departamentos').insert({ nome, cor, ordem:WA.deps.length });
+    if(r.error) return aviso(r.error.message, true); await carregarListas(); aviso('Departamento salvo.'); redesenha(); },
+  'wa-dep-apagar': async el => { const id = el.closest('.wa-dep').dataset.id; const d = WA.deps.find(x => x.id === id); if(!d || !confirm(`Apagar o departamento "${d.nome}"?`)) return;
+    const r = await sb.from('wa_departamentos').delete().eq('id', id); if(r.error) return aviso(r.error.message, true); await carregarListas(); redesenha(); },
+  'wa-tpl-salvar': async el => { const box = el.closest('.wa-tpl'), id = box.dataset.id;
+    if(await rpc('wa_modelo_ajustar', { p_id:id, p_ativo:box.querySelector('[name=ativo]').checked, p_descricao:box.querySelector('[name=descricao]').value.trim() || null }, 'Modelo salvo.')){
+      const t = WA.templates.find(x => x.id === id); if(t){ t.ativo = box.querySelector('[name=ativo]').checked; t.descricao = box.querySelector('[name=descricao]').value.trim() || null; } redesenha(); } },
+  'wa-rel-excel': () => exportarRel(),
+};
+const semExtras = c => { const x = { ...c }; delete x._novo; return x; };
+async function salvarCartao(c, campos){
+  const novo = { obs:c.obs ?? null, produtos:c.produtos || [], valor_recorrente:c.valor_recorrente ?? null, ...campos };
+  const r = await sb.rpc('wa_cartao', { p_conversa:c.id, p_obs:novo.obs, p_produtos:novo.produtos, p_valor_recorrente:novo.valor_recorrente });
+  if(r.error) return aviso(r.error.message, true); Object.assign(c, novo);
+}
+
+Object.assign(window.WA_ACTS, ACTS_DISP, ACTS_IA, ACTS_MAIS);
 
 /* ---------- digitação (sem perder o texto ao redesenhar) ---------- */
 // Redesenha e devolve o foco/cursor ao campo em que a pessoa estava digitando
@@ -1160,7 +1689,8 @@ document.addEventListener('input', ev => { const t = ev.target, n = WA.disp.novo
   if(t.matches('[data-wa-d]') && n && t.tagName !== 'SELECT'){ n[t.dataset.waD] = t.value; if(['q','colar','semNome'].includes(t.dataset.waD)) redesenhaFoco(`[data-wa-d="${t.dataset.waD}"]`); }
   else if(t.matches('[data-wa-dvar]') && n){ n.vars[+t.dataset.waDvar] = t.value; redesenhaFoco(`[data-wa-dvar="${t.dataset.waDvar}"]`, 500); }
   else if(t.matches('[data-wa-m]') && m && t.tagName !== 'SELECT'){ m[t.dataset.waM] = t.value; if(t.dataset.waM === 'corpo') redesenhaFoco('[data-wa-m="corpo"]', 600); }
-  else if(t.matches('[data-wa-mex]') && m) m.exemplos[+t.dataset.waMex] = t.value; });
+  else if(t.matches('[data-wa-mex]') && m) m.exemplos[+t.dataset.waMex] = t.value;
+  else if(t.matches('input[data-wa-mbt]') && m){ const [i, k] = t.dataset.waMbt.split(':'); m.botoes[+i][k] = t.value; } });
 document.addEventListener('change', ev => { const t = ev.target, n = WA.disp.novo, m = WA.disp.criar;
   if(t.matches('select[data-wa-d]') && n){ n[t.dataset.waD] = t.value;
     if(t.dataset.waD === 'conta_id' && !tplDisp()){ const x = WA.templates.find(x => !x.conta_id || x.conta_id === n.conta_id); n.tpl = x ? x.id : ''; }
@@ -1171,15 +1701,20 @@ document.addEventListener('change', ev => { const t = ev.target, n = WA.disp.nov
   else if(t.matches('[data-wa-planilha]') && n){ const f = t.files[0]; if(!f) return;
     lerPlanilha(f).then(tb => { n.planilha = { arquivo:f.name, ...tb, fone:acharCol(tb.cab, tb.linhas, /tel|fone|celular|whats|n[uú]mero/i, true), nome:acharCol(tb.cab, tb.linhas, /^\s*nome|cliente/i) };
       if(n.planilha.fone < 0) aviso('Não achei a coluna de telefone. Escolha abaixo.', true); redesenha(); }).catch(e => aviso(e.message || String(e), true)); }
-  else if(t.matches('select[data-wa-m]') && m) m[t.dataset.waM] = t.value; });
+  else if(t.matches('select[data-wa-m]') && m) m[t.dataset.waM] = t.value;
+  else if(t.matches('select[data-wa-mbt]') && m){ const [i, k] = t.dataset.waMbt.split(':'); m.botoes[+i][k] = t.value; redesenha(); } });
 document.addEventListener('input', ev => { const t = ev.target;
   if(t.matches('[data-wa-txt]')){ WA.rascunho[WA.sel] = t.value; buscarSug(t); }
   else if(t.matches('[data-wa-nota]')) WA.notaTxt[WA.sel] = t.value;
-  else if(t.matches('[data-wa-f]')) WA.form[t.dataset.waF] = t.value;
+  else if(t.matches('input[data-wa-f][data-wa-redraw]') && ['contato','encaminhar','cliente'].includes(WA.acao)){ WA.form[t.dataset.waF] = t.value; redesenhaFoco(`[data-wa-f="${t.dataset.waF}"]`); }
+  else if(t.matches('[data-wa-f]:not([type=checkbox])')) WA.form[t.dataset.waF] = t.value;
+  else if(t.matches('[data-wa-busca]')){ WA.busca[WA.sel] = t.value; redesenhaFoco('[data-wa-busca]'); }
+  else if(t.matches('[data-wa-bt]')){ const b = WA.form.botoes = WA.form.botoes || ['', '']; b[+t.dataset.waBt] = t.value; }
   else if(t.matches('[data-wa-q]')){ WA.q = t.value; clearTimeout(WA._t); WA._t = setTimeout(() => { redesenha(); const i = document.querySelector('[data-wa-q]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); }
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
 document.addEventListener('change', async ev => { const t = ev.target;
+  if(t.matches('[data-wa-chk]')){ WA.form[t.dataset.waF] = t.checked; redesenha(); return; }
   if(t.matches('[data-wa-aval]')){ WA.form.aval = t.checked; return; }
   if(t.matches('[data-wa-file]')){ const f = t.files[0]; if(!f) return; const id = WA.sel; WA.subindo = true;
     let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
@@ -1192,6 +1727,15 @@ document.addEventListener('change', async ev => { const t = ev.target;
   else if(t.matches('[data-wa-nconta]')){ WA.nova.conta_id = t.value; redesenha(); }
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
   else if(t.matches('[data-wa-ftag]')){ WA.fTag = t.value; redesenha(); }
+  else if(t.matches('[data-wa-fdep]')){ WA.fDep = t.value; redesenha(); }
+  else if(t.matches('[data-wa-ordf]')){ WA.ordFunil = t.value; redesenha(); }
+  else if(t.matches('[data-wa-status]')){ t.dataset.v = t.value; WA_ACTS['wa-meu-status'](t); }
+  else if(t.matches('[data-wa-dep]')){ const id = WA.sel, c = WA.conversas.find(x => x.id === id);
+    const r = await sb.rpc('wa_mudar_departamento', { p_conversa:id, p_dep:t.value || null }); if(r.error) return aviso(r.error.message, true);
+    if(c) c.departamento_id = t.value || null; aviso('Departamento alterado.'); redesenha(); }
+  else if(t.matches('[data-wa-h$=":on"]')){ const pre = t.dataset.waH.replace(/:on$/, ''); document.querySelectorAll(`[data-wa-h="${pre}:ini"], [data-wa-h="${pre}:fim"]`).forEach(x => { x.disabled = !t.checked; }); }
+  else if(t.matches('[data-wa-vrec]')){ const s = t.value.replace(/[^\d,.-]/g,''); const v = s ? Number(s.replace(/\./g,'').replace(',','.')) : null;
+    if(s && !isFinite(v)) return aviso('Valor inválido.', true); const c = WA.conversas.find(x => x.id === WA.sel); if(c){ await salvarCartao(c, { valor_recorrente:v }); redesenha(); } }
   else if(t.matches('select[data-wa-f], [data-wa-redraw]')){ WA.form[t.dataset.waF] = t.value; if(WA.acao === 'programar') redesenha(); }
   else if(t.matches('[data-wa-etapa]')) atualizar(WA.sel, { etapa_id: t.value });
   else if(t.matches('[data-wa-qualif]')) atualizar(WA.sel, { qualificacao: t.value || null });
@@ -1362,5 +1906,46 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-horas{display:flex;gap:6px;align-items:center}.wa-horas select{width:auto}
 .wa-mod-txt{max-width:460px;white-space:pre-wrap;font-size:12.5px}
 @media (max-width:760px){.wa-et{grid-template-columns:44px minmax(0,1fr)}.wa-et .btn{grid-column:span 1}.wa{grid-template-columns:1fr;height:auto}.wa-lista{max-height:40vh;border-right:0;border-bottom:1px solid var(--line,#dce1e9)}.wa-chat{min-height:60vh}.wa-b{max-width:88%}}
+.wa-barra-eu{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-4px 0 10px;font-size:13px}
+.wa-eu{display:inline-flex;align-items:center;gap:6px}.wa-eu select{width:auto;padding:2px 6px;font-size:13px}
+.wa-pt{display:inline-block;width:9px;height:9px;border-radius:50%;background:#a3aab5;flex:none;vertical-align:middle}.wa-pt.online{background:#16a34a}.wa-pt.ausente{background:#eab308}
+.wa-online{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted,#5a6576)}.wa-online span{display:inline-flex;align-items:center;gap:4px}
+.wa-raio.on{background:var(--accent,#0B7F66);color:var(--accent-ink,#fff)}
+.wa-bolha{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#25d366;color:#fff;font-size:11px;text-align:center}
+.wa-dep-l{display:flex;align-items:center;gap:4px;font-size:11px}.wa-dep-l i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.wa-buscabar{display:flex;gap:8px;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line,#dce1e9)}.wa-buscabar input{flex:1}.wa-buscabar small{color:var(--muted,#5a6576);white-space:nowrap}
+.wa-b mark{background:#fde047;color:inherit;border-radius:2px;padding:0 1px}
+.wa-citando{border-left:3px solid var(--accent,#0B7F66)}
+.wa-cit{border-left:3px solid var(--accent,#0B7F66);background:#0000000d;border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.wa-cit small{display:block;font-weight:600;color:var(--accent,#0B7F66)}
+.wa-autor{display:block;font-size:11px;font-weight:600;opacity:.75;margin-bottom:2px}
+.wa-b{position:relative}
+.wa-audio{display:flex;align-items:center;gap:6px}.wa-audio audio{max-width:240px}
+.wa-vel{border:1px solid var(--line,#dce1e9);background:var(--surface,#fff);border-radius:999px;font-size:11px;padding:1px 7px;cursor:pointer;color:inherit}
+.wa-ctt{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border:1px solid var(--line,#dce1e9);border-radius:8px;background:var(--surface,#fff);margin:2px 0}
+.wa-loc{display:block;padding:4px 0}
+.wa-bts{display:flex;flex-direction:column;gap:4px;margin-top:6px}.wa-bts span{border:1px solid var(--line,#dce1e9);border-radius:6px;padding:4px 8px;text-align:center;color:#0a7cbd;background:var(--surface,#fff);font-size:13px}
+.wa-reac{position:absolute;bottom:-11px;right:8px;background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:999px;padding:0 5px;font-size:13px;line-height:20px}
+.wa-b-acts{position:absolute;top:-14px;right:6px;display:none;gap:2px;background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:999px;padding:1px 4px;box-shadow:0 2px 6px #0002}
+.wa-b:hover .wa-b-acts,.wa-b:focus-within .wa-b-acts{display:flex}
+.wa-b-acts button,.wa-reagir button,.wa-emojis button{border:0;background:none;cursor:pointer;font-size:15px;padding:2px 4px;border-radius:6px;color:inherit}
+.wa-b-acts button:hover,.wa-reagir button:hover,.wa-emojis button:hover{background:var(--surface-2,#f0f2f5)}
+.wa-reagir{display:flex;gap:2px;margin-top:4px;background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:999px;padding:2px 6px;width:max-content}
+.wa-emojis{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:2px;max-height:160px;overflow:auto;padding:6px;border:1px solid var(--line,#dce1e9);border-radius:8px;margin:0 0 6px;background:var(--surface,#fff)}
+.wa-enc{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto}.wa-enc .btn{text-align:left;justify-content:flex-start}
+.wa-cop{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}.wa-cop .btn{font-size:12px;padding:3px 9px}
+.wa-prod{display:flex;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line,#eef1f5)}.wa-prod span{flex:1}
+.wa-hist{display:flex;flex-direction:column;padding:5px 0;border-bottom:1px solid var(--line,#eef1f5)}.wa-hist small{color:var(--muted,#5a6576)}
+.wa-horario{display:flex;flex-direction:column;gap:6px;margin:6px 0}.wa-horario .wa-chk{display:flex;gap:8px;align-items:center}.wa-horario .wa-chk span{width:72px}.wa-horario input[type=time]{width:auto}
+.wa-acesso{border:1px solid var(--line,#dce1e9);border-radius:8px;padding:6px 10px;margin:6px 0}.wa-acesso summary{cursor:pointer}.wa-acesso summary small{color:var(--muted,#5a6576);margin-left:6px}
+.wa-dep{border:1px solid var(--line,#eef1f5);border-radius:8px;padding:6px;margin:6px 0}.wa-dep-membros{display:flex;flex-wrap:wrap;gap:4px 14px;padding:4px 6px}
+.wa-tpl{grid-template-columns:24px minmax(0,1fr) minmax(0,220px) auto}.wa-tpl span{display:flex;flex-direction:column;min-width:0}.wa-tpl small{color:var(--muted,#5a6576);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wa-pasta{margin:12px 0 4px;font-size:13px;color:var(--muted,#5a6576)}
+.wa-tar-nova{border:1px solid var(--line,#dce1e9);border-radius:8px;padding:10px;margin-bottom:12px}
+.wa-recados{display:flex;flex-direction:column;min-height:0}.wa-rec-lista{max-height:55vh}
+.wa-tab td.venc,small.venc{color:var(--bad,#b8322b);font-weight:600}
+.wa-proximas{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:7px 14px;background:var(--accent-soft,#e3f5ef);border-bottom:1px solid var(--line,#dce1e9);font-size:12.5px}
+.wa-proximas b{margin-right:4px}.wa-proximas .venc{color:var(--bad,#b8322b);font-weight:600}.wa-proximas small{color:var(--muted,#5a6576)}
+.wa-crm-at{border:1px solid var(--line,#dce1e9);border-radius:8px;padding:6px 10px;margin:6px 0}
 </style>`;
 })();

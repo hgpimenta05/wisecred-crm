@@ -52,7 +52,7 @@ async function carregar(forcar){
     ]);
     if(c.error) throw c.error; if(n.error) throw n.error;
     NF.cfg = c.data; NF.notas = n.data || []; NF.carregado = true; NF.erroCarga = '';
-  } catch(e){ NF.erroCarga = /nfse_/.test(e.message||'') ? 'O banco ainda não tem as tabelas da nota fiscal. Rode o SQL de instalação (20261207000013_nfse.sql).' : 'Não foi possível carregar as notas: ' + (e.message||e); }
+  } catch(e){ NF.erroCarga = /nfse_/.test(e.message||'') ? 'O banco ainda não tem as tabelas da nota fiscal. Rode o SQL de instalação (20261208000015_nfse.sql).' : 'Não foi possível carregar as notas: ' + (e.message||e); }
   NF.carregando = false; redesenha();
 }
 async function api(corpo){

@@ -4,6 +4,8 @@
 // Corpo: { conta_id }                         -> busca os modelos
 //        { conta_id, acao:'criar', nome, categoria, idioma, corpo, exemplos[], rodape } -> manda modelo novo para aprovação
 //        { conta_id, acao:'apagar', nome }     -> apaga o modelo na Meta
+//        botoes (no criar): [{ tipo:'resposta'|'link', texto, url? }] (até 10; link até 2, sem variável)
+//        { conta_id, acao:'custos', de, ate }  -> quanto a Meta cobrou (por dia e por categoria)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors, GRAPH } from "../_shared/meta.ts";
 
@@ -36,6 +38,7 @@ Deno.serve(async (req) => {
 
   if (b.acao === "criar") return criar(conta, tk, b);
   if (b.acao === "apagar") return apagar(conta, tk, b);
+  if (b.acao === "custos") return custos(conta, tk, b);
 
   // Garante que o nosso app recebe os avisos desta conta (equivale a "assinar" a WABA; pode repetir sem problema)
   let webhook_ligado = false;
@@ -85,6 +88,16 @@ async function criar(conta: any, tk: string, b: Record<string, any>) {
 
   const componentes: any[] = [{ type: "BODY", text: corpo, ...(nums.length ? { example: { body_text: [exemplos.slice(0, nums.length)] } } : {}) }];
   if (rodape) componentes.push({ type: "FOOTER", text: rodape });
+  const bts: any[] = Array.isArray(b.botoes) ? b.botoes.filter((x: any) => x && String(x.texto ?? "").trim()) : [];
+  if (bts.length > 10) return resp({ erro: "No máximo 10 botões." }, 400);
+  if (bts.filter((x) => x.tipo === "link").length > 2) return resp({ erro: "No máximo 2 botões de link." }, 400);
+  for (const x of bts) {
+    if (String(x.texto).trim().length > 25) return resp({ erro: "O texto do botão tem no máximo 25 caracteres." }, 400);
+    if (x.tipo === "link" && !/^https:\/\/\S+$/.test(String(x.url ?? "").trim())) return resp({ erro: "O botão de link precisa de um endereço começando com https://" }, 400);
+  }
+  if (bts.length) componentes.push({ type: "BUTTONS", buttons: bts.map((x) => x.tipo === "link"
+    ? { type: "URL", text: String(x.texto).trim(), url: String(x.url).trim() }
+    : { type: "QUICK_REPLY", text: String(x.texto).trim() }) });
   const r = await fetch(`${GRAPH}/${conta.waba_id}/message_templates`, {
     method: "POST",
     headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json" },
@@ -114,4 +127,29 @@ async function apagar(conta: any, tk: string, b: Record<string, any>) {
   if (!r.ok && !/not found|does not exist/i.test(String(j?.error?.message ?? ""))) return resp({ erro: j?.error?.error_user_msg || j?.error?.message || `A Meta respondeu HTTP ${r.status}` }, 502);
   await admin.from("wa_templates").delete().eq("conta_id", conta.id).eq("nome", nome);
   return resp({ ok: true });
+}
+
+// Custos cobrados pela Meta no período (pricing_analytics; contas antigas: conversation_analytics)
+async function custos(conta: any, tk: string, b: Record<string, any>) {
+  const de = Math.floor(new Date(b.de ?? Date.now() - 30 * 864e5).getTime() / 1000);
+  const ate = Math.floor(new Date(b.ate ?? Date.now()).getTime() / 1000);
+  if (!isFinite(de) || !isFinite(ate) || ate <= de) return resp({ erro: "Período inválido." }, 400);
+  const H = { Authorization: `Bearer ${tk}` };
+  const campos = `pricing_analytics.start(${de}).end(${ate}).granularity(DAILY).dimensions(["PRICING_CATEGORY","PRICING_TYPE"])`;
+  let r = await fetch(`${GRAPH}/${conta.waba_id}?fields=currency,${encodeURIComponent(campos)}`, { headers: H });
+  let j = await r.json().catch(() => ({}));
+  const pontos: any[] = [];
+  if (r.ok && j.pricing_analytics) {
+    for (const d of j.pricing_analytics.data ?? []) for (const p of d.data_points ?? [])
+      pontos.push({ dia: new Date(p.start * 1000).toISOString().slice(0, 10), categoria: p.pricing_category ?? "", tipo: p.pricing_type ?? "", qtd: p.volume ?? 0, custo: p.cost ?? 0 });
+  } else {
+    const c2 = `conversation_analytics.start(${de}).end(${ate}).granularity(DAILY).metric_types(["COST","CONVERSATION"]).dimensions(["CONVERSATION_CATEGORY"])`;
+    r = await fetch(`${GRAPH}/${conta.waba_id}?fields=currency,${encodeURIComponent(c2)}`, { headers: H });
+    j = await r.json().catch(() => ({}));
+    if (!r.ok) return resp({ erro: j?.error?.error_user_msg || j?.error?.message || `A Meta respondeu HTTP ${r.status}` }, 502);
+    for (const d of j.conversation_analytics?.data ?? []) for (const p of d.data_points ?? [])
+      pontos.push({ dia: new Date(p.start * 1000).toISOString().slice(0, 10), categoria: p.conversation_category ?? "", tipo: "", qtd: p.conversation ?? 0, custo: p.cost ?? 0 });
+  }
+  const total = pontos.reduce((t, p) => t + (Number(p.custo) || 0), 0);
+  return resp({ ok: true, moeda: j.currency ?? "USD", total, pontos });
 }
