@@ -383,7 +383,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.9</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.10</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -545,6 +545,7 @@ function criarDbSupabase(emp){
   }; }
 function telaLogin(aviso, modo){ modo = modo || 'entrar'; const ov = $('#login') || Object.assign(document.createElement('div'), {id:'login', className:'loginbox'}); document.body.appendChild(ov);
   const marca = (S.marca && S.marca.nome) || 'Wisecred CRM';
+  requestAnimationFrame(ajustarSub);
   ov.innerHTML = `${marcaHtml()}<form class="loginform" id="fLogin" data-modo="${modo}">
     <p class="lgtit">${modo==='nova' ? 'Crie sua nova senha' : modo==='criar' ? 'Primeiro acesso' : 'Entre com seu e-mail e senha'}</p>
     ${aviso ? `<div class="banner">${h(aviso)}</div>` : ''}
@@ -574,11 +575,20 @@ async function entrarSupabase(session){ S.sessao = session; S.meLogin = (session
 /* v0.9.7: identidade Wisecred por padrão; outra empresa (white label) troca com empresas.marca {nome, subtitulo, logo, cor} */
 function marcaHtml(){ const m = S.marca || {}; const simb = (document.querySelector('.nav .brand .simb')||{}).src || '';
   return `<div class="brand"><img class="simb" src="${h(m.logo || simb)}" alt=""><div class="bt"><b class="wm">${h(m.nome || 'Wisecred')}</b><small class="sub">${h(m.nome ? (m.subtitulo||'') : 'Soluções Financeiras')}</small></div></div>`; }
+/* v0.9.10: "Soluções Financeiras" ocupa exatamente a largura do nome, como no logo original */
+function ajustarSub(){ document.querySelectorAll('.brand .bt').forEach(bt => { const wm = bt.querySelector('.wm'), sub = bt.querySelector('.sub'); if(!wm || !sub) return;
+  sub.style.fontSize = ''; if(!sub.textContent.trim() || !wm.offsetWidth || !sub.offsetWidth) return;
+  const larg = el => { const rg = document.createRange(); rg.selectNodeContents(el); return rg.getBoundingClientRect().width; };
+  const ls = parseFloat(getComputedStyle(sub).letterSpacing) || 0; // o último espaçamento fica sobrando à direita
+  const fs = parseFloat(getComputedStyle(sub).fontSize); const w = larg(sub) - ls; if(!w) return;
+  sub.style.fontSize = (fs * larg(wm) * 0.98 / w).toFixed(2) + 'px'; }); }
+window.addEventListener('resize', () => requestAnimationFrame(ajustarSub));
+try { document.fonts.ready.then(ajustarSub); document.fonts.addEventListener('loadingdone', ajustarSub); } catch(e){}
 function aplicarMarca(){ const m = S.marca || {}; const b = document.querySelector('.nav .brand'); if(!b) return;
   if(m.nome){ b.querySelector('.wm').textContent = m.nome; b.querySelector('.sub').textContent = m.subtitulo || ''; }
   if(m.logo) b.querySelector('.simb').src = m.logo;
   if(m.cor){ document.documentElement.style.setProperty('--accent', m.cor); document.documentElement.style.setProperty('--accent-2', m.cor); }
-  document.title = (m.nome || 'Wisecred') + ' CRM'; }
+  document.title = (m.nome || 'Wisecred') + ' CRM'; ajustarSub(); }
 async function iniciarSupabase(){ const cfg = window.CRM_CFG;
   if(!window.supabase || !cfg.url || !cfg.anonKey){ S.aviso = 'Configuração do banco de dados incompleta (config.js).'; S.modo = 'local'; render(); return false; }
   sb = window.supabase.createClient(cfg.url, cfg.anonKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}}); window.sb = sb;
@@ -669,6 +679,7 @@ function render(){
   const ae = document.activeElement; const foco = ae && ae.id && $('#main').contains(ae) ? {id:ae.id, s:ae.selectionStart, e:ae.selectionEnd} : null;
   document.querySelectorAll('#navlist a').forEach(a => { a.classList.toggle('on', a.dataset.r===rota); a.hidden = !pode(ROTA_MOD[a.dataset.r]||a.dataset.r, 'ver') || (a.dataset.r==='conversas' && !window.vConversas); });
   $('#conn').innerHTML = S.modo==='db' ? '<span class="dot"></span>Dados salvos na nuvem' : S.modo==='local' ? '<span class="dot local"></span>Modo demonstração' : '<span class="dot local"></span>Conectando…';
+  requestAnimationFrame(ajustarSub);
   let html = topbar();
   if(S.modo==='local') html += `<div class="banner">Modo demonstração: abra o sistema pelo link do Claude para salvar na nuvem. Aqui os dados ficam só neste navegador.</div>`;
   if(S.aviso) html += `<div class="banner">${h(S.aviso)}</div>`;
