@@ -3,7 +3,7 @@
 // Precisa do login do usuário (Authorization: Bearer <token do Supabase>).
 // O certificado A1 só é lido aqui, no servidor; nunca volta para o navegador.
 import { abrirPfx, infoPublica } from '../lib/nfse/certificado.mjs';
-import { infDpsXml, infCancelamentoXml, assinarDocumento, idDps, idPedidoEvento, prefixoIdDps, dataHoraBrasilia, hojeBrasilia, tag, so } from '../lib/nfse/xml.mjs';
+import { infDpsXml, infCancelamentoXml, assinarDocumento, idDps, idPedidoEvento, prefixoIdDps, dataHoraBrasilia, hojeBrasilia, tag, so, VERSOES, comVersao, erroDeVersao } from '../lib/nfse/xml.mjs';
 import { clienteSefin, deGzipB64, errosDe, AMBIENTES } from '../lib/nfse/sefin.mjs';
 
 const SB_URL = process.env.SUPABASE_URL;
@@ -55,7 +55,7 @@ function conferirNota(n) {
 const certDe = ctx => { const c = abrirPfx(ctx.pfx, ctx.senha); if (new Date(c.validoAte) < new Date()) throw new ErroUsuario('O certificado A1 está vencido. Cadastre um novo em Configuração.'); return c; };
 
 function resumoNfse(xml) {
-  return { numero_nfse: tag(xml, 'nNFSe') || null, chave: (/Id="NFS(\d{50})"/.exec(xml) || [])[1] || null };
+  return { numero_nfse: tag(xml, 'nNFSe') || null, chave: (/Id="NFS([0-9A-Za-z]{50})"/.exec(xml) || [])[1] || null };
 }
 
 // ---------- ações ----------
@@ -90,9 +90,14 @@ async function emitir(token, body) {
   let xml;
   try {
     const conteudo = infDpsXml({ cfg, n, tpAmb: AMBIENTES[ambiente].tpAmb, serie: ini.serie, numero: ini.numero, dhEmi: dataHoraBrasilia(new Date(Date.now() - 60000)) });
-    xml = assinarDocumento({ raiz: 'DPS', inf: 'infDPS', id, conteudo, keyPem: cert.keyPem, certB64: cert.certB64 });
+    const versoes = VERSOES[ambiente];
+    xml = assinarDocumento({ raiz: 'DPS', inf: 'infDPS', id, conteudo, keyPem: cert.keyPem, certB64: cert.certB64, versao: versoes[0] });
     let r;
-    try { r = await sef.emitir(xml); }
+    try {
+      r = await sef.emitir(xml);
+      // Ambiente mudou de versão do leiaute: reenvia a mesma DPS (recusada, número não foi usado) com a outra versão
+      if (!(r.dados && r.dados.nfseXmlGZipB64) && erroDeVersao(errosDe(r))) { xml = comVersao(xml, versoes[1]); r = await sef.emitir(xml); }
+    }
     catch (e) {
       await rpc(token, 'nfse_atualizar', { p_chave: CHAVE, p_id: ini.id, p_campos: { situacao: 'erro', xml_dps: xml, erros: [{ codigo: 'REDE', descricao: 'Sem resposta do Emissor Nacional: ' + e.message + ' Use "Consultar" para saber se a nota saiu.' }] } });
       throw new ErroUsuario('O Emissor Nacional não respondeu. Use "Consultar" na nota para saber se ela foi gerada.', { id: ini.id });
@@ -154,10 +159,12 @@ async function cancelar(token, body) {
   const cfg = ctx.dados || {};
   const id = idPedidoEvento(nota.chave);
   const conteudo = infCancelamentoXml({ tpAmb: AMBIENTES[nota.ambiente].tpAmb, cnpj: cfg.cnpj, chave: nota.chave, cMotivo, xMotivo, dhEvento: dataHoraBrasilia(new Date(Date.now() - 60000)) });
-  const xml = assinarDocumento({ raiz: 'pedRegEvento', inf: 'infPedReg', id, conteudo, keyPem: cert.keyPem, certB64: cert.certB64 });
+  const versoes = VERSOES[nota.ambiente];
+  let xml = assinarDocumento({ raiz: 'pedRegEvento', inf: 'infPedReg', id, conteudo, keyPem: cert.keyPem, certB64: cert.certB64, versao: versoes[0] });
   const sef = clienteSefin(cert, nota.ambiente);
   try {
-    const r = await sef.evento(nota.chave, xml);
+    let r = await sef.evento(nota.chave, xml);
+    if (!(r.dados && (r.dados.eventoXmlGZipB64 || r.dados.eventos)) && erroDeVersao(errosDe(r))) { xml = comVersao(xml, versoes[1]); r = await sef.evento(nota.chave, xml); }
     const d = r.dados || {};
     const ret = d.eventoXmlGZipB64 || (d.eventos && d.eventos[0] && d.eventos[0].arquivoXml);
     if ((r.status === 200 || r.status === 201) && ret) {

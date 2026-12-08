@@ -258,17 +258,28 @@ function formConfig(){
       <label class="f">Código NBS<input type="text" name="cNBS" value="${esc(d.cNBS)}" inputmode="numeric" maxlength="9"></label><label class="f">Alíquota ISS (%)<input type="text" name="pAliq" value="${esc(d.pAliq)}" inputmode="decimal"></label><label class="f s2">ISS retido (padrão)${sel('tpRetISSQN', RET, d.tpRetISSQN||'1')}</label></div>
       <label class="f">Descrição padrão do serviço<textarea name="descricaoPadrao" rows="3" maxlength="2000">${esc(d.descricaoPadrao)}</textarea></label>
       <p class="muted" style="font-size:12px;margin:0">Confirme o código do serviço e a alíquota com o seu contador.</p></div>
+    <div class="fs"><div class="fshead"><h3>Observação padrão por tomador</h3></div>
+      <p class="muted" style="font-size:12px;margin:0">Ao escolher o tomador na emissão, o texto entra sozinho em "Informações complementares" (dá para editar antes de emitir).</p>
+      ${tomadoresCfg().map((t, i) => `<label class="f">${esc(t.nome||'Sem nome')} <span class="muted">${esc(fDoc(t.doc))}</span><input type="hidden" name="tobs_doc_${i}" value="${esc(so(t.doc))}"><textarea name="tobs_${i}" rows="2" maxlength="2000" placeholder="Sem observação padrão">${esc(t.obs||'')}</textarea></label>`).join('') || '<p class="muted" style="margin:0">Nenhum tomador ainda.</p>'}</div>
     <div class="fs"><div class="fshead"><h3>Numeração e produção</h3></div>
       <div class="g4"><label class="f">Série da DPS<input type="text" name="serie" value="${esc(cfg.serie||1)}" inputmode="numeric"></label><label class="f">Próxima DPS (teste)<input type="text" name="prox_homolog" value="${esc(cfg.prox_homolog||1)}" inputmode="numeric"></label><label class="f">Próxima DPS (produção)<input type="text" name="prox_producao" value="${esc(cfg.prox_producao||1)}" inputmode="numeric"></label></div>
       <label class="nf-warn" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="producao_liberada"${cfg.producao_liberada?' checked':''}> Liberar a emissão em produção (notas reais). Deixe desmarcado até testar em homologação.</label></div>
     <div class="formfoot"><button type="button" class="btn" data-nf="fechar">Fechar</button><button class="btn pri" type="submit">Salvar configuração</button></div>
   </form>`);
 }
+// Tomadores da configuração + os que já receberam nota (para poder definir a observação de cada um)
+function tomadoresCfg(){
+  const m = new Map();
+  (((NF.cfg||{}).dados||{}).tomadores||[]).forEach(t => { if(so(t.doc)) m.set(so(t.doc), { ...t }); });
+  NF.notas.forEach(n => { const t = (n.pedido||{}).tomador; if(t && so(t.doc) && !m.has(so(t.doc))) m.set(so(t.doc), { doc: so(t.doc), nome: t.nome||'', email: t.email||'', fone: t.fone||'', end: t.end||null }); });
+  return [...m.values()].sort((a, b) => String(a.nome||'').localeCompare(String(b.nome||''), 'pt-BR'));
+}
 async function salvarConfig(f){
   const fd = new FormData(f); const g = k => String(fd.get(k) ?? '').trim();
+  const tomadores = tomadoresCfg().map((t, i) => { const o = { ...t }; const txt = g('tobs_' + i); if(so(g('tobs_doc_' + i))===so(t.doc)){ if(txt) o.obs = txt; else delete o.obs; } return o; });
   const dados = { ...(((NF.cfg||{}).dados)||{}), cnpj: so(g('cnpj')), razao: g('razao'), im: g('im'), cep: so(g('cep')), cMun: so(g('cMun')), municipio: g('municipio'), fone: so(g('fone')), email: g('email'),
     opSimpNac: g('opSimpNac'), regApTribSN: g('regApTribSN'), regEspTrib: g('regEspTrib'), pTotTribSN: g('pTotTribSN').replace(',', '.'),
-    cTribNac: so(g('cTribNac')), cTribMun: so(g('cTribMun')), cNBS: so(g('cNBS')), pAliq: g('pAliq').replace(',', '.'), tpRetISSQN: g('tpRetISSQN'), descricaoPadrao: g('descricaoPadrao') };
+    cTribNac: so(g('cTribNac')), cTribMun: so(g('cTribMun')), cNBS: so(g('cNBS')), pAliq: g('pAliq').replace(',', '.'), tpRetISSQN: g('tpRetISSQN'), descricaoPadrao: g('descricaoPadrao'), tomadores };
   if(dados.cnpj && ![11,14].includes(dados.cnpj.length)){ aviso('CNPJ inválido.', true); return; }
   if(dados.cMun && dados.cMun.length!==7){ aviso('O código IBGE do município tem 7 dígitos (o CEP preenche sozinho).', true); return; }
   if(dados.cTribNac && dados.cTribNac.length!==6){ aviso('O código de tributação nacional tem 6 dígitos (ex.: 10.02.01 = 100201).', true); return; }
@@ -411,6 +422,7 @@ document.addEventListener('change', ev => {
   else if(f.id==='nfCfg' && t.name==='cep') buscarCep(t.value, 'cfg');
   else if(f.id==='nfEmitir' && t.name==='t_doc'){ const d = so(t.value); const k = (NF.conhecidos||[]).find(x => so(x.doc)===d); if(k){ t.value = fDoc(d);
     if(!f.t_nome.value) f.t_nome.value = k.nome || ''; if(!f.t_email.value) f.t_email.value = k.email || ''; if(!f.t_fone.value) f.t_fone.value = k.fone || '';
+    const ic = f.infoCompl; if(!ic.value.trim() || ic.value===ic.dataset.auto){ ic.value = k.obs || ''; ic.dataset.auto = ic.value; }
     const e = k.end || {}; if(!f.t_cep.value && e.cep){ f.t_cep.value = e.cep; f.t_xLgr.value = e.xLgr||''; f.t_nro.value = e.nro||''; f.t_xBairro.value = e.xBairro||''; f.t_xCpl.value = e.xCpl||''; f.t_cMun.value = e.cMun||''; const m = $('#nfTomMun'); if(m) m.textContent = e.municipio||''; } } }
 });
 document.addEventListener('input', ev => { const t = ev.target; if(t.dataset && t.dataset.nff==='q'){ NF.f.q = t.value; clearTimeout(NF.tq); NF.tq = setTimeout(() => { redesenha(); const i = document.querySelector('[data-nff="q"]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); } });
