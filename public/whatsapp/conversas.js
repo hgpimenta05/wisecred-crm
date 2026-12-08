@@ -1280,8 +1280,8 @@ const ACTS_IA = {
    Funções que faltavam em relação ao Megazap (07/12/2026)
    ===================================================================== */
 const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
-const FORA_PADRAO = 'Olá {nome}! Recebemos sua mensagem. Nosso horário de atendimento é de segunda a sexta, das 8h às 18h. Assim que voltarmos, um consultor da Wisecred continua com você. Protocolo: {protocolo}';
-const cfgPadrao = () => ({ horario:{ 1:[['08:00','18:00']], 2:[['08:00','18:00']], 3:[['08:00','18:00']], 4:[['08:00','18:00']], 5:[['08:00','18:00']] },
+const FORA_PADRAO = 'Olá, obrigado por seu contato. Deixe sua mensagem que responderemos assim que retornarmos no próximo expediente. 😊💚\n\nFuncionamento de segunda a sexta, das 8 às 17.';
+const cfgPadrao = () => ({ horario:{ 1:[['08:00','17:00']], 2:[['08:00','17:00']], 3:[['08:00','17:00']], 4:[['08:00','17:00']], 5:[['08:00','17:00']] },
   fora_ativo:false, fora_msg:FORA_PADRAO, fora_intervalo_h:12, assinar:false, distribuir:false, triagem_ativa:false, triagem_msg:'', acesso:{}, ia_auto:false, ia_instrucoes:'', ia_max_respostas:6, _novo:true });
 const depDe = c => c && c.departamento_id ? WA.deps.find(d => d.id === c.departamento_id) : null;
 const online = l => WA.presenca.some(p => p.login === l && p.status === 'online' && Date.now() - new Date(p.visto_em).getTime() < 180e3);
