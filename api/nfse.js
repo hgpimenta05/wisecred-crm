@@ -35,6 +35,7 @@ function conferirConfig(cfg) {
   if (!cnpjValido(so(cfg.cnpj)) && !cpfValido(so(cfg.cnpj))) falta.push('CNPJ da empresa');
   if (!/^\d{7}$/.test(so(cfg.cMun))) falta.push('município (código IBGE)');
   if (!/^\d{6}$/.test(so(cfg.cTribNac))) falta.push('código de tributação nacional do serviço');
+  if (String(cfg.opSimpNac || '') === '3' && !(Number(String(cfg.pTotTribSN || '').replace(',', '.')) > 0)) falta.push('% tributos (Simples), obrigatório para ME/EPP');
   if (falta.length) throw new ErroUsuario('Complete a configuração da nota fiscal: ' + falta.join(', ') + '.');
 }
 
