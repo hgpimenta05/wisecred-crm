@@ -258,14 +258,27 @@ function formConfig(){
       <label class="f">Código NBS<input type="text" name="cNBS" value="${esc(d.cNBS)}" inputmode="numeric" maxlength="9"></label><label class="f">Alíquota ISS (%)<input type="text" name="pAliq" value="${esc(d.pAliq)}" inputmode="decimal"></label><label class="f s2">ISS retido (padrão)${sel('tpRetISSQN', RET, d.tpRetISSQN||'1')}</label></div>
       <label class="f">Descrição padrão do serviço<textarea name="descricaoPadrao" rows="3" maxlength="2000">${esc(d.descricaoPadrao)}</textarea></label>
       <p class="muted" style="font-size:12px;margin:0">Confirme o código do serviço e a alíquota com o seu contador.</p></div>
-    <div class="fs"><div class="fshead"><h3>Observação padrão por tomador</h3></div>
-      <p class="muted" style="font-size:12px;margin:0">Ao escolher o tomador na emissão, o texto entra sozinho em "Informações complementares" (dá para editar antes de emitir).</p>
-      ${tomadoresCfg().map((t, i) => `<label class="f">${esc(t.nome||'Sem nome')} <span class="muted">${esc(fDoc(t.doc))}</span><input type="hidden" name="tobs_doc_${i}" value="${esc(so(t.doc))}"><textarea name="tobs_${i}" rows="2" maxlength="2000" placeholder="Sem observação padrão">${esc(t.obs||'')}</textarea></label>`).join('') || '<p class="muted" style="margin:0">Nenhum tomador ainda.</p>'}</div>
+    <div class="fs"><div class="fshead"><h3>Padrões por tomador</h3></div>
+      <p class="muted" style="font-size:12px;margin:0">Ao escolher o tomador na emissão, a descrição do serviço e as informações complementares entram sozinhas (dá para editar antes de emitir). Use <b>{MES_ANTERIOR}</b> ou <b>{MES}</b> para o mês da competência (ex.: SETEMBRO/2026).</p>
+      ${tomadoresCfg().map((t, i) => `<div style="border-top:1px solid var(--line,#e5e7eb);padding-top:8px"><b>${esc(t.nome||'Sem nome')}</b> <span class="muted">${esc(fDoc(t.doc))}</span><input type="hidden" name="tobs_doc_${i}" value="${esc(so(t.doc))}">
+        <div class="g4"><label class="f s2">Descrição do serviço<textarea name="tdesc_${i}" rows="2" maxlength="2000" placeholder="Usa a descrição padrão">${esc(t.descricao||'')}</textarea></label><label class="f s2">Informações complementares<textarea name="tobs_${i}" rows="2" maxlength="2000" placeholder="Sem observação padrão">${esc(t.obs||'')}</textarea></label></div></div>`).join('') || '<p class="muted" style="margin:0">Nenhum tomador ainda.</p>'}</div>
     <div class="fs"><div class="fshead"><h3>Numeração e produção</h3></div>
       <div class="g4"><label class="f">Série da DPS<input type="text" name="serie" value="${esc(cfg.serie||1)}" inputmode="numeric"></label><label class="f">Próxima DPS (teste)<input type="text" name="prox_homolog" value="${esc(cfg.prox_homolog||1)}" inputmode="numeric"></label><label class="f">Próxima DPS (produção)<input type="text" name="prox_producao" value="${esc(cfg.prox_producao||1)}" inputmode="numeric"></label></div>
       <label class="nf-warn" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="producao_liberada"${cfg.producao_liberada?' checked':''}> Liberar a emissão em produção (notas reais). Deixe desmarcado até testar em homologação.</label></div>
     <div class="formfoot"><button type="button" class="btn" data-nf="fechar">Fechar</button><button class="btn pri" type="submit">Salvar configuração</button></div>
   </form>`);
+}
+// Descrição padrão do tomador, com {MES} / {MES_ANTERIOR} trocados pelo mês da competência (ex.: SETEMBRO/2026)
+const MESES = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+function textoComMes(txt, competencia){
+  const [a, m] = String(competencia || hojeBR()).split('-').map(Number); if(!a || !m) return txt;
+  const mes = (ano, mi) => MESES[mi] + '/' + ano; const ant = m === 1 ? mes(a - 1, 11) : mes(a, m - 2);
+  return String(txt).replace(/\{MES_ANTERIOR\}/gi, ant).replace(/\{MES\}/gi, mes(a, m - 1));
+}
+function preencherDescricao(f, k){
+  const ds = f.descricao; if(!k || !k.descricao) return;
+  const padrao = ((NF.cfg||{}).dados||{}).descricaoPadrao || '';
+  if(!ds.value.trim() || ds.value===padrao || ds.value===ds.dataset.auto){ ds.value = textoComMes(k.descricao, f.competencia.value); ds.dataset.auto = ds.value; }
 }
 // Tomadores da configuração + os que já receberam nota (para poder definir a observação de cada um)
 function tomadoresCfg(){
@@ -276,7 +289,7 @@ function tomadoresCfg(){
 }
 async function salvarConfig(f){
   const fd = new FormData(f); const g = k => String(fd.get(k) ?? '').trim();
-  const tomadores = tomadoresCfg().map((t, i) => { const o = { ...t }; const txt = g('tobs_' + i); if(so(g('tobs_doc_' + i))===so(t.doc)){ if(txt) o.obs = txt; else delete o.obs; } return o; });
+  const tomadores = tomadoresCfg().map((t, i) => { const o = { ...t }; if(so(g('tobs_doc_' + i))===so(t.doc)){ const txt = g('tobs_' + i), ds = g('tdesc_' + i); if(txt) o.obs = txt; else delete o.obs; if(ds) o.descricao = ds; else delete o.descricao; } return o; });
   const dados = { ...(((NF.cfg||{}).dados)||{}), cnpj: so(g('cnpj')), razao: g('razao'), im: g('im'), cep: so(g('cep')), cMun: so(g('cMun')), municipio: g('municipio'), fone: so(g('fone')), email: g('email'),
     opSimpNac: g('opSimpNac'), regApTribSN: g('regApTribSN'), regEspTrib: g('regEspTrib'), pTotTribSN: g('pTotTribSN').replace(',', '.'),
     cTribNac: so(g('cTribNac')), cTribMun: so(g('cTribMun')), cNBS: so(g('cNBS')), pAliq: g('pAliq').replace(',', '.'), tpRetISSQN: g('tpRetISSQN'), descricaoPadrao: g('descricaoPadrao'), tomadores };
@@ -417,12 +430,14 @@ document.addEventListener('change', ev => {
   const t = ev.target;
   if(t.dataset && t.dataset.nff){ NF.f[t.dataset.nff] = t.value; redesenha(); return; }
   const f = t.form; if(!f) return;
+  if(f.id==='nfEmitir' && t.name==='competencia'){ const k = (NF.conhecidos||[]).find(x => so(x.doc)===so(f.t_doc.value)); if(k) preencherDescricao(f, k); }
   if(f.id==='nfEmitir' && t.name==='ambiente'){ const c = $('#nfConfProd'); if(c) c.style.display = t.value==='producao' ? 'flex' : 'none'; }
   else if(f.id==='nfEmitir' && t.name==='t_cep') buscarCep(t.value, 'tom');
   else if(f.id==='nfCfg' && t.name==='cep') buscarCep(t.value, 'cfg');
   else if(f.id==='nfEmitir' && t.name==='t_doc'){ const d = so(t.value); const k = (NF.conhecidos||[]).find(x => so(x.doc)===d); if(k){ t.value = fDoc(d);
     if(!f.t_nome.value) f.t_nome.value = k.nome || ''; if(!f.t_email.value) f.t_email.value = k.email || ''; if(!f.t_fone.value) f.t_fone.value = k.fone || '';
     const ic = f.infoCompl; if(!ic.value.trim() || ic.value===ic.dataset.auto){ ic.value = k.obs || ''; ic.dataset.auto = ic.value; }
+    preencherDescricao(f, k);
     const e = k.end || {}; if(!f.t_cep.value && e.cep){ f.t_cep.value = e.cep; f.t_xLgr.value = e.xLgr||''; f.t_nro.value = e.nro||''; f.t_xBairro.value = e.xBairro||''; f.t_xCpl.value = e.xCpl||''; f.t_cMun.value = e.cMun||''; const m = $('#nfTomMun'); if(m) m.textContent = e.municipio||''; } } }
 });
 document.addEventListener('input', ev => { const t = ev.target; if(t.dataset && t.dataset.nff==='q'){ NF.f.q = t.value; clearTimeout(NF.tq); NF.tq = setTimeout(() => { redesenha(); const i = document.querySelector('[data-nff="q"]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); } });
