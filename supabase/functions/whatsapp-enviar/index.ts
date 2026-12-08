@@ -43,6 +43,13 @@ Deno.serve(async (req) => {
     p_conta: b.conta_id ?? null, p_telefone: b.telefone ?? null, p_cliente: b.cliente_id ?? null, p_responde_a: b.responde_a ?? null,
   });
   if (e1) return resp({ erro: e1.message }, 400);
+  if (ehQr(prep)) {
+    const texto = String(b.texto ?? "").trim();
+    if (!texto) return qrFim(prep, { ok: false, status: 400, j: { message: "Modelo sem texto para enviar por este número." } });
+    const corpo: Record<string, unknown> = { number: soDig(prep.para), text: texto };
+    if (b.responde_a) corpo.quoted = { key: { id: b.responde_a } };
+    return qrFim(prep, await evoChamar(prep, "sendText", corpo));
+  }
 
   const { data: token } = await admin.rpc("wa_token", { p_phone_number_id: prep.phone_number_id });
   const tk = token ?? Deno.env.get("WHATSAPP_TOKEN"); // reserva: token único da Wisecred em variável de ambiente
@@ -75,11 +82,19 @@ async function enviarMidia(usuario: any, b: Record<string, any>) {
     await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: null, p_erro: erro });
     return resp({ erro: traduzErro(erro), detalhe: erro, mensagem_id: prep.mensagem_id }, 502);
   };
+  const { data: link, error: e2 } = await admin.storage.from("whatsapp").createSignedUrl(prep.caminho, 3600);
+  if (e2 || !link?.signedUrl) return falhar({ message: "Arquivo não encontrado no servidor. Anexe de novo." });
+  if (ehQr(prep)) {
+    const t = prep.tipo as string;
+    if (t === "audio") return qrFim(prep, await evoChamar(prep, "sendWhatsAppAudio", { number: soDig(prep.para), audio: link.signedUrl }));
+    return qrFim(prep, await evoChamar(prep, "sendMedia", {
+      number: soDig(prep.para), mediatype: t === "sticker" ? "image" : t, mimetype: b.midia?.mime ?? undefined,
+      caption: prep.legenda ?? undefined, media: link.signedUrl, fileName: prep.nome ?? undefined,
+    }));
+  }
   const { data: token } = await admin.rpc("wa_token", { p_phone_number_id: prep.phone_number_id });
   const tk = token ?? Deno.env.get("WHATSAPP_TOKEN");
   if (!tk) return falhar({ message: "Token não configurado" });
-  const { data: link, error: e2 } = await admin.storage.from("whatsapp").createSignedUrl(prep.caminho, 3600);
-  if (e2 || !link?.signedUrl) return falhar({ message: "Arquivo não encontrado no servidor. Anexe de novo." });
 
   const t = prep.tipo as string;
   const obj: Record<string, unknown> = { link: link.signedUrl };
@@ -125,6 +140,17 @@ async function enviarEspecial(usuario: any, b: Record<string, any>) {
     p_conversa: b.conversa_id ?? null, p_tipo: tipo, p_texto: texto, p_dados: dados, p_responde_a: respondeA,
   });
   if (e1) return resp({ erro: e1.message }, 400);
+  if (ehQr(prep)) {
+    const n = soDig(prep.para);
+    if (b.reacao) return qrFim(prep, await evoChamar(prep, "sendReaction", { key: { remoteJid: n + "@s.whatsapp.net", fromMe: false, id: respondeA }, reaction: texto }));
+    if (b.contato) {
+      const c = (dados as any).contatos[0];
+      return qrFim(prep, await evoChamar(prep, "sendContact", { number: n, contact: [{ fullName: c.name.formatted_name, wuid: c.phones[0].wa_id, phoneNumber: c.phones[0].phone }] }));
+    }
+    // Botões não funcionam bem no WhatsApp comum: vão como lista numerada
+    const linhas = ((dados as any).botoes as string[]).map((t, i) => `${i + 1}. ${t}`).join("\n");
+    return qrFim(prep, await evoChamar(prep, "sendText", { number: n, text: `${texto}\n\n${linhas}` }));
+  }
   const tk = (await admin.rpc("wa_token", { p_phone_number_id: prep.phone_number_id })).data ?? Deno.env.get("WHATSAPP_TOKEN");
   if (!tk) {
     await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: null, p_erro: { message: "Token não configurado" } });
@@ -139,6 +165,35 @@ async function enviarEspecial(usuario: any, b: Record<string, any>) {
   const erro = r.ok && wamid ? null : (j?.error ?? { message: `HTTP ${r.status}` });
   await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: wamid, p_erro: erro });
   if (erro) return resp({ erro: traduzErro(erro), detalhe: erro, mensagem_id: prep.mensagem_id }, 502);
+  return resp({ ok: true, mensagem_id: prep.mensagem_id, conversa_id: prep.conversa_id, wamid });
+}
+
+// ---------- número ligado por QR Code (Evolution API num servidor próprio) ----------
+const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+const ehQr = (prep: any) => String(prep?.phone_number_id ?? "").startsWith("qr:");
+async function evoChamar(prep: any, rota: string, corpo: unknown) {
+  const { data: conta } = await admin.from("wa_contas").select("empresa_id").eq("phone_number_id", prep.phone_number_id).maybeSingle();
+  const { data: evo } = await admin.rpc("wa_evolution", { p_empresa: conta?.empresa_id ?? null });
+  if (!evo?.url || !evo?.chave) return { ok: false, status: 0, j: { message: "Servidor do QR Code não configurado (Configurar WhatsApp)." } };
+  try {
+    const r = await fetch(`${evo.url}/message/${rota}/${String(prep.phone_number_id).slice(3)}`, {
+      method: "POST", headers: { apikey: evo.chave, "Content-Type": "application/json" }, body: JSON.stringify(corpo),
+    });
+    return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
+  } catch (e) {
+    return { ok: false, status: 0, j: { message: "Servidor do QR Code fora do ar: " + String((e as Error).message ?? e) } };
+  }
+}
+async function qrFim(prep: any, r: { ok: boolean; status: number; j: any }) {
+  const wamid = r.j?.key?.id ?? null;
+  let erro: { message: string } | null = null;
+  if (!r.ok || !wamid) {
+    const m = r.j?.response?.message ?? r.j?.message ?? r.j?.error;
+    const txt = Array.isArray(m) ? m.map((x: any) => typeof x === "string" ? x : JSON.stringify(x)).join("; ") : typeof m === "string" ? m : m ? JSON.stringify(m) : `HTTP ${r.status}`;
+    erro = { message: /exists.*false|not.*exist/i.test(txt) ? "Este número não tem WhatsApp." : /closed|not connected|connection/i.test(txt) ? "O WhatsApp do QR Code está desconectado. Escaneie o QR de novo em Configurar WhatsApp." : txt };
+  }
+  await admin.rpc("wa_confirmar_envio", { p_mensagem: prep.mensagem_id, p_wamid: wamid, p_erro: erro });
+  if (erro) return resp({ erro: erro.message, mensagem_id: prep.mensagem_id }, 502);
   return resp({ ok: true, mensagem_id: prep.mensagem_id, conversa_id: prep.conversa_id, wamid });
 }
 

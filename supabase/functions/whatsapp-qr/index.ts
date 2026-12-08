@@ -1,0 +1,224 @@
+// Supabase Edge Function: WhatsApp por QR Code (Evolution API num servidor próprio).
+// Publicar SEM exigir login, porque a Evolution também chama aqui (os avisos levam ?t=<senha>):
+//   supabase functions deploy whatsapp-qr --no-verify-jwt
+// Tela (com o login do master no cabeçalho Authorization):
+//   { acao:'criar', nome }       -> cria a instância no servidor e o número no CRM (tipo 'qr')
+//   { acao:'qr', conta_id }      -> devolve o QR Code (imagem base64) para escanear
+//   { acao:'estado', conta_id }  -> open | connecting | close
+//   { acao:'sair', conta_id }    -> desconecta o celular
+//   { acao:'apagar', conta_id }  -> desconecta e apaga a instância (as conversas ficam)
+// Avisos da Evolution: POST ?t=<senha>&i=<instância> com { event, instance, data }
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { cors } from "../_shared/meta.ts";
+
+const URL_SB = Deno.env.get("SUPABASE_URL")!;
+const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const resp = (corpo: unknown, status = 200) =>
+  new Response(JSON.stringify(corpo), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+type Evo = { url: string; chave: string; webhook: string };
+async function evoDe(empresa: string): Promise<Evo | null> {
+  const { data } = await admin.rpc("wa_evolution", { p_empresa: empresa });
+  return data?.url && data?.chave ? data as Evo : null;
+}
+async function chamar(evo: Evo, caminho: string, metodo = "GET", corpo?: unknown) {
+  const r = await fetch(`${evo.url}${caminho}`, {
+    method: metodo, headers: { apikey: evo.chave, "Content-Type": "application/json" },
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j };
+}
+const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+const estadoDe = (j: any) => String(j?.instance?.state ?? j?.state ?? "").toLowerCase();
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return resp({ erro: "Método não permitido" }, 405);
+  const url = new URL(req.url);
+  if (url.searchParams.get("t")) return aviso(req, url);
+
+  const usuario = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false },
+  });
+  let b: Record<string, any>;
+  try { b = await req.json(); } catch { return resp({ erro: "Dados inválidos" }, 400); }
+  const { data: master } = await usuario.rpc("sou_master");
+  if (master !== true && b.acao !== "estado") return resp({ erro: "Somente o master pode ligar números." }, 403);
+  const { data: emp } = await usuario.rpc("minha_empresa");
+  if (!emp) return resp({ erro: "Faça login novamente." }, 401);
+  const evo = await evoDe(emp);
+  if (!evo) return resp({ erro: "Grave antes o endereço e a chave do servidor (em Configurar WhatsApp)." }, 400);
+
+  try {
+    if (b.acao === "criar") {
+      const inst = "wisecred-" + crypto.randomUUID().slice(0, 8);
+      const nome = String(b.nome ?? "").trim() || "WhatsApp (QR Code)";
+      const r = await chamar(evo, "/instance/create", "POST", {
+        instanceName: inst, qrcode: true, integration: "WHATSAPP-BAILEYS",
+        rejectCall: false, groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: false,
+        webhook: {
+          url: `${URL_SB}/functions/v1/whatsapp-qr?t=${evo.webhook}&i=${inst}`, byEvents: false, base64: true,
+          events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
+        },
+      });
+      if (!r.ok) return resp({ erro: msgEvo(r) }, 502);
+      const { data: conta, error } = await admin.from("wa_contas").insert({
+        empresa_id: emp, nome, phone_number_id: `qr:${inst}`, tipo: "qr", qr_status: "connecting", ativa: true,
+      }).select("id,nome,phone_number_id,tipo,qr_status").single();
+      if (error) return resp({ erro: error.message }, 500);
+      const qr = r.j?.qrcode?.base64 ?? null;
+      return resp({ ok: true, conta, qr });
+    }
+
+    const { data: conta } = await usuario.from("wa_contas").select("id,empresa_id,phone_number_id,tipo").eq("id", b.conta_id).maybeSingle();
+    if (!conta || conta.tipo !== "qr") return resp({ erro: "Número por QR Code não encontrado." }, 404);
+    const inst = String(conta.phone_number_id).slice(3);
+
+    if (b.acao === "qr") {
+      const e = await chamar(evo, `/instance/connectionState/${inst}`);
+      if (estadoDe(e.j) === "open") { await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: "open" }); return resp({ ok: true, estado: "open" }); }
+      const r = await chamar(evo, `/instance/connect/${inst}`);
+      if (!r.ok) return resp({ erro: msgEvo(r) }, 502);
+      return resp({ ok: true, estado: "connecting", qr: r.j?.base64 ?? r.j?.qrcode?.base64 ?? null, codigo: r.j?.pairingCode ?? null });
+    }
+    if (b.acao === "estado") {
+      const r = await chamar(evo, `/instance/connectionState/${inst}`);
+      const est = r.ok ? estadoDe(r.j) || "close" : "close";
+      await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: est });
+      return resp({ ok: true, estado: est });
+    }
+    if (b.acao === "sair" || b.acao === "apagar") {
+      await chamar(evo, `/instance/logout/${inst}`, "DELETE");
+      if (b.acao === "apagar") {
+        await chamar(evo, `/instance/delete/${inst}`, "DELETE");
+        await admin.from("wa_contas").update({ ativa: false, qr_status: "close" }).eq("id", conta.id);
+      } else await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: "close" });
+      return resp({ ok: true });
+    }
+    return resp({ erro: "Ação inválida." }, 400);
+  } catch (e) {
+    return resp({ erro: "Não consegui falar com o servidor do QR Code: " + String((e as Error).message ?? e) }, 502);
+  }
+});
+
+function msgEvo(r: { status: number; j: any }) {
+  const m = r.j?.response?.message ?? r.j?.message ?? r.j?.error;
+  return `O servidor do QR Code respondeu ${r.status}${m ? ": " + (Array.isArray(m) ? m.join("; ") : typeof m === "string" ? m : JSON.stringify(m)) : ""}`;
+}
+
+// ---------- avisos que a Evolution manda (mensagens, status, conexão) ----------
+async function aviso(req: Request, url: URL) {
+  const { data: segredo } = await admin.rpc("wa_evolution", { p_empresa: null });
+  if (!segredo?.webhook || url.searchParams.get("t") !== segredo.webhook) return new Response("Proibido", { status: 403 });
+  let p: any;
+  try { p = await req.json(); } catch { return new Response("JSON inválido", { status: 400 }); }
+  const inst = String(p.instance ?? url.searchParams.get("i") ?? "");
+  const pn = `qr:${inst}`;
+  const { data: conta } = await admin.from("wa_contas").select("id,empresa_id,phone_number_id").eq("phone_number_id", pn).eq("ativa", true).maybeSingle();
+  if (!conta) return new Response("ok");
+  const ev = String(p.event ?? "").toLowerCase().replace(/_/g, ".");
+  const tarefas: Promise<unknown>[] = [];
+
+  if (ev === "connection.update") {
+    const est = String(p.data?.state ?? "").toLowerCase();
+    const numero = soDig(p.data?.wuid ?? p.sender ?? "");
+    if (est) await admin.rpc("wa_qr_status", { p_phone_number_id: pn, p_status: est, p_numero: numero ? "+" + numero : null });
+  } else if (ev === "qrcode.updated") {
+    await admin.rpc("wa_qr_status", { p_phone_number_id: pn, p_status: "connecting" });
+  } else if (ev === "messages.upsert") {
+    const lista = Array.isArray(p.data) ? p.data : [p.data];
+    for (const d of lista) tarefas.push(mensagem(conta, pn, d));
+  } else if (ev === "messages.update") {
+    const lista = Array.isArray(p.data) ? p.data : [p.data];
+    const mapa: Record<string, string> = { SERVER_ACK: "sent", DELIVERY_ACK: "delivered", READ: "read", PLAYED: "read", ERROR: "failed" };
+    const statuses = lista.map((d: any) => ({ id: d?.keyId ?? d?.key?.id ?? d?.messageId, status: mapa[String(d?.status ?? d?.update?.status ?? "").toUpperCase()],
+      timestamp: String(Math.floor(Date.now() / 1000)) })).filter((s: any) => s.id && s.status);
+    if (statuses.length) await admin.rpc("wa_processar_webhook", { payload: metaPayload(pn, [], [], statuses) });
+  }
+  const t = Promise.all(tarefas);
+  // @ts-ignore EdgeRuntime existe no Supabase
+  if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(t); else await t;
+  return new Response("ok");
+}
+
+const metaPayload = (pn: string, contatos: unknown[], mensagens: unknown[], statuses: unknown[] = []) =>
+  ({ object: "whatsapp_business_account", origem: "evolution", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: pn }, contacts: contatos, messages: mensagens, statuses } }] }] });
+
+// Converte a mensagem da Evolution para o formato da Meta e usa o mesmo processamento do número oficial
+async function mensagem(conta: any, pn: string, d: any) {
+  try {
+    const key = d?.key ?? {};
+    const jid = String(key.remoteJid ?? "");
+    if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) return;
+    const fone = soDig(jid.endsWith("@lid") ? (key.remoteJidAlt ?? key.senderPn ?? d?.senderPn ?? "") : jid);
+    if (!fone) return;
+    const id = String(key.id ?? "");
+    const msg = d?.message ?? {};
+    const ts = String(d?.messageTimestamp ?? Math.floor(Date.now() / 1000));
+    const ctxId = msg?.extendedTextMessage?.contextInfo?.stanzaId ?? msg?.[Object.keys(msg)[0]]?.contextInfo?.stanzaId;
+
+    // Mensagem que saiu pelo próprio celular (ou o eco do que o CRM mandou)
+    if (key.fromMe) {
+      const { data: ja } = await admin.from("wa_mensagens").select("id").eq("wamid", id).maybeSingle();
+      if (ja) return;
+      const { data: conv } = await admin.from("wa_conversas").select("id,wa_id").eq("conta_id", conta.id);
+      const c = (conv ?? []).find((x: any) => soDig(x.wa_id).slice(-8) === fone.slice(-8));
+      if (!c) return;
+      const txt = textoDe(msg) || "(mensagem enviada pelo celular)";
+      await admin.rpc("wa_registrar_auto", { p_conversa: c.id, p_texto: txt, p_wamid: id, p_erro: null, p_autor: "celular" });
+      return;
+    }
+
+    let m: Record<string, unknown> = { from: fone, id, timestamp: ts };
+    if (ctxId) m.context = { id: ctxId };
+    const midia = (tipo: string, o: any) => ({ id: "evo:" + id, mime_type: o?.mimetype, caption: o?.caption, filename: o?.fileName });
+    if (msg.conversation || msg.extendedTextMessage) m = { ...m, type: "text", text: { body: msg.conversation ?? msg.extendedTextMessage?.text ?? "" } };
+    else if (msg.imageMessage) m = { ...m, type: "image", image: midia("image", msg.imageMessage) };
+    else if (msg.videoMessage) m = { ...m, type: "video", video: midia("video", msg.videoMessage) };
+    else if (msg.audioMessage) m = { ...m, type: "audio", audio: midia("audio", msg.audioMessage) };
+    else if (msg.documentMessage || msg.documentWithCaptionMessage) {
+      const o = msg.documentMessage ?? msg.documentWithCaptionMessage?.message?.documentMessage;
+      m = { ...m, type: "document", document: midia("document", o) };
+    } else if (msg.stickerMessage) m = { ...m, type: "sticker", sticker: midia("sticker", msg.stickerMessage) };
+    else if (msg.reactionMessage) m = { ...m, type: "reaction", reaction: { message_id: msg.reactionMessage?.key?.id, emoji: msg.reactionMessage?.text ?? "" } };
+    else if (msg.locationMessage) m = { ...m, type: "location", location: { latitude: msg.locationMessage.degreesLatitude, longitude: msg.locationMessage.degreesLongitude, name: msg.locationMessage.name } };
+    else if (msg.contactMessage) m = { ...m, type: "contacts", contacts: [{ name: { formatted_name: msg.contactMessage.displayName }, phones: [{ phone: (String(msg.contactMessage.vcard ?? "").match(/waid=(\d+)/) ?? [])[1] ?? "" }] }] };
+    else if (msg.buttonsResponseMessage || msg.listResponseMessage) m = { ...m, type: "text", text: { body: msg.buttonsResponseMessage?.selectedDisplayText ?? msg.listResponseMessage?.title ?? "" } };
+    else if (msg.protocolMessage || msg.senderKeyDistributionMessage) return;
+    else m = { ...m, type: "text", text: { body: "(tipo de mensagem não suportado)" } };
+
+    const { data: itens, error } = await admin.rpc("wa_processar_webhook", {
+      payload: metaPayload(pn, [{ wa_id: fone, profile: { name: d?.pushName ?? null } }], [m]),
+    });
+    if (error) { console.error("qr processar", error); return; }
+
+    for (const it of (itens ?? []) as any[]) {
+      if (it.media_id) {
+        const b64: string | undefined = msg.base64 ?? d?.base64;
+        if (!b64) continue;
+        const mime = String(it.mime ?? "application/octet-stream");
+        const ext = mime.split("/")[1]?.split(";")[0] ?? "bin";
+        const caminho = `${it.empresa_id}/${it.conversa_id}/${it.mensagem_id}.${ext}`;
+        const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+        const { error: e2 } = await admin.storage.from("whatsapp").upload(caminho, bytes, { contentType: mime, upsert: true });
+        if (!e2) await admin.rpc("wa_midia_salva", { p_mensagem: it.mensagem_id, p_caminho: caminho });
+      } else if (it.auto && it.texto) {
+        await enviarTexto(conta, it.conversa_id, it.para, it.texto, "sistema");
+      }
+    }
+  } catch (e) { console.error("qr mensagem", e); }
+}
+
+function textoDe(msg: any) {
+  return msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? msg?.videoMessage?.caption
+    ?? (msg?.audioMessage ? "🎤 Áudio" : msg?.imageMessage ? "📷 Imagem" : msg?.documentMessage ? "📄 " + (msg.documentMessage.fileName ?? "Documento") : "");
+}
+
+async function enviarTexto(conta: any, conversa: string, para: string, texto: string, autor: string) {
+  const evo = await evoDe(conta.empresa_id);
+  if (!evo) return;
+  const r = await chamar(evo, `/message/sendText/${String(conta.phone_number_id).slice(3)}`, "POST", { number: soDig(para), text: texto });
+  await admin.rpc("wa_registrar_auto", { p_conversa: conversa, p_texto: texto, p_wamid: r.j?.key?.id ?? null,
+    p_erro: r.ok ? null : { message: msgEvo(r) }, p_autor: autor });
+}

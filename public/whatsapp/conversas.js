@@ -5,7 +5,7 @@
    Usa do adaptador: window.sb (supabase-js já logado).
    ===================================================================== */
 (function(){
-const WA = window.WA = { contas:[], conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
+const WA = window.WA = { contas:[], evo:{}, conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
@@ -25,7 +25,8 @@ const fone = w => { const d = String(w||'').replace(/\D/g,''); let n = d.startsW
   return n.length === 11 ? `(${n.slice(0,2)}) ${n.slice(2,7)}-${n.slice(7)}` : n.length === 10 ? `(${n.slice(0,2)}) ${n.slice(2,6)}-${n.slice(6)}` : d; };
 const hora = iso => { if(!iso) return ''; const d = new Date(iso), hoje = new Date();
   return d.toDateString() === hoje.toDateString() ? d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}); };
-const janelaAberta = c => c.ultima_entrada_em && (Date.now() - new Date(c.ultima_entrada_em).getTime()) < 24*3600e3;
+const ehQr = id => !!(WA.contas || []).find(k => k.id === id && k.tipo === 'qr');
+const janelaAberta = c => ehQr(c.conta_id) || (c.ultima_entrada_em && (Date.now() - new Date(c.ultima_entrada_em).getTime()) < 24*3600e3);
 const restaJanela = c => { const ms = new Date(c.ultima_entrada_em).getTime() + 24*3600e3 - Date.now(); const hh = Math.floor(ms/3600e3), mm = Math.floor(ms%3600e3/60e3); return hh ? `${hh}h${String(mm).padStart(2,'0')}` : `${mm} min`; };
 const nomeConv = c => { const cli = c.cliente_id && st().clientes && st().clientes[c.cliente_id]; return (cli && cli.nome) || c.nome_contato || fone(c.wa_id); };
 const ICONE_ST = { enviando:'🕓', sent:'✓', delivered:'✓✓', read:'<b style="color:#2b8be6">✓✓</b>', failed:'<b style="color:var(--bad,#b8322b)">!</b>' };
@@ -35,7 +36,7 @@ async function carregar(){
   if(WA.carregando || !window.sb) return; WA.carregando = true;
   try {
     const [ct, cv, tp] = await Promise.all([
-      sb.from('wa_contas').select('id,empresa_id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome'),
+      lerContas(),
       sb.from('wa_conversas').select('*').order('ultima_msg_em', {ascending:false, nullsFirst:false}).limit(300),
       sb.from('wa_templates').select('*').eq('status','APPROVED').order('nome'),
     ]);
@@ -45,6 +46,11 @@ async function carregar(){
     assinar();
   } catch(e){ aviso('Não foi possível carregar as conversas: ' + (e.message||e), true); }
   WA.carregando = false; redesenha();
+}
+// Números da empresa (tipo/qr_status só existem depois do SQL do QR Code)
+async function lerContas(){
+  const r = await sb.from('wa_contas').select('id,empresa_id,nome,phone_number_id,numero_exibicao,ativa,tipo,qr_status').eq('ativa', true).order('nome');
+  return r.error ? sb.from('wa_contas').select('id,empresa_id,nome,phone_number_id,numero_exibicao,ativa').eq('ativa', true).order('nome') : r;
 }
 // Etiquetas e mensagens rápidas (se a tabela ainda não existir, a tela segue sem elas)
 async function carregarListas(){
@@ -69,6 +75,7 @@ async function conferirSaude(){
   clearTimeout(WA._saude); WA._saude = setTimeout(conferirSaude, 30 * 60e3);
   const res = {};
   for(const c of WA.contas){
+    if(c.tipo === 'qr'){ try { const { data } = await sb.functions.invoke('whatsapp-qr', { body:{ conta_id:c.id, acao:'estado' } }); if(data && data.estado) c.qr_status = data.estado; } catch(_){} continue; }
     try { const { data } = await sb.functions.invoke('whatsapp-modelos', { body:{ conta_id:c.id, acao:'saude' } });
       if(data && data.ok) res[c.id] = data; if(data && data.religado) aviso('Os avisos de mensagens novas tinham caído e foram religados.'); } catch(_){}
   }
@@ -78,6 +85,8 @@ function avisoSaude(){
   const itens = [];
   Object.entries(WA.saude || {}).forEach(([id, s]) => { const c = WA.contas.find(x => x.id === id);
     (s.problemas || []).forEach(p => itens.push(`${WA.contas.length > 1 && c ? '<b>' + esc(c.numero_exibicao || c.nome) + ':</b> ' : ''}${esc(p)}`)); });
+  WA.contas.filter(c => c.tipo === 'qr' && c.qr_status && c.qr_status !== 'open').forEach(c =>
+    itens.push(`O WhatsApp <b>${esc(c.numero_exibicao || c.nome)}</b> (QR Code) está desconectado. Mensagens desse número não chegam até escanear o QR de novo em Configurar WhatsApp.`));
   // Sinal extra: em horário de expediente, nenhuma mensagem de cliente há mais de 4 horas
   const ult = WA.conversas.reduce((m, c) => c.ultima_entrada_em && c.ultima_entrada_em > m ? c.ultima_entrada_em : m, '');
   const h = ult ? (Date.now() - new Date(ult).getTime()) / 36e5 : 0;
@@ -797,7 +806,7 @@ function telaNova(){
   <div class="wa-msgs"><div class="wa-faixa">A primeira mensagem para quem não falou com a empresa nas últimas 24h precisa ser um modelo aprovado pela Meta. Envie só para quem autorizou o contato (LGPD).</div>
     ${WA.contas.length > 1 ? `<label>Enviar pelo número<select data-wa-nconta>${WA.contas.map(c => `<option value="${c.id}"${c.id===n.conta_id?' selected':''}>${esc(c.nome + ' · ' + (c.numero_exibicao||''))}</option>`).join('')}</select></label>` : ''}
     <label>Telefone (com DDD)<input data-wa-nfone value="${esc(n.telefone||'')}" placeholder="(31) 99999-9999"></label></div>
-  <footer class="wa-rodape">${formModelo(n.conta_id)}</footer>`;
+  <footer class="wa-rodape">${ehQr(n.conta_id) ? `<div class="wa-modelo"><textarea data-wa-ntexto rows="3" placeholder="Mensagem (número por QR Code: não precisa de modelo)">${esc(n.texto||'')}</textarea><button class="btn pri" data-act="wa-nova-texto"${WA.enviando?' disabled':''}>Enviar</button></div>` : formModelo(n.conta_id)}</footer>`;
 }
 
 /* ---------- configuração (só master) ---------- */
@@ -817,8 +826,43 @@ function telaConfig(){
   return `<header class="wa-topo"><div><b>Configurar WhatsApp</b><small>Só o master vê esta tela.</small></div>${WA.contas.length ? `<div class="wa-acoes"><button class="btn" data-act="wa-config">Voltar às conversas</button></div>` : ''}</header>
   <div class="wa-msgs wa-cfg">
     <div class="wa-faixa">Na Meta (developers.facebook.com › seu app › WhatsApp › Configuração), use este endereço de webhook e assine o campo <b>messages</b>:<br><code>${esc(urlWebhook())}</code></div>
-    ${WA.contas.map(cartaoConta).join('')}${cartaoConta({nome:'WhatsApp'})}
+    ${WA.contas.filter(c => c.tipo !== 'qr').map(cartaoConta).join('')}${cartaoConta({nome:'WhatsApp'})}
+    ${blocoQr()}
     <p class="wa-nota">O token vai direto para o cofre do servidor e não aparece mais em nenhuma tela. Não mande o token por chat ou e-mail.</p></div>`;
+}
+// Segundo WhatsApp (Business comum) ligado por QR Code, pelo servidor próprio (Evolution API)
+function blocoQr(){
+  if(!WA.cfg || !('evolution_url' in WA.cfg)) return `<div class="wa-conta"><h3>WhatsApp por QR Code</h3><p class="wa-nota">Falta rodar o SQL do QR Code no Supabase para liberar esta parte.</p></div>`;
+  const E = WA.evo, qrs = WA.contas.filter(c => c.tipo === 'qr'), pronto = !!(WA.cfg.evolution_url && WA.cfg.evolution_secret_id);
+  const ST = { open:['Conectado','#16a34a'], connecting:['Aguardando leitura do QR','#d97706'], close:['Desconectado','#b8322b'] };
+  return `<div class="wa-conta wa-qrbox"><h3>WhatsApp por QR Code (número comum)</h3>
+    <p class="wa-nota">Liga um WhatsApp Business de celular, sem a Meta. Serve para chamar clientes a qualquer hora, sem modelo. Não é oficial: use com moderação para não ser bloqueado pelo WhatsApp.</p>
+    <div class="wa-grade"><label>Endereço do servidor<input data-wa-evo="url" value="${esc(E.url ?? WA.cfg.evolution_url ?? '')}" placeholder="https://123-45-67-89.sslip.io" autocomplete="off"></label>
+    <label>Chave do servidor<input data-wa-evo="chave" type="password" value="${esc(E.chave||'')}" placeholder="${WA.cfg.evolution_secret_id ? 'gravada (deixe em branco para manter)' : 'a linha CHAVE= do script de instalação'}" autocomplete="new-password"></label></div>
+    <div class="wa-acoes"><button class="btn" data-act="wa-evo-salvar">Salvar servidor</button>
+    ${pronto ? `<input data-wa-evo="nome" value="${esc(E.nome||'')}" placeholder="Nome (ex.: Comercial 2)" style="max-width:200px"><button class="btn pri" data-act="wa-qr-novo"${E.ocupado?' disabled':''}>Conectar número por QR Code</button>` : ''}</div>
+    ${qrs.map(c => { const s = ST[c.qr_status] || ['Sem informação','#6b7280']; return `<div class="wa-qrlin"><b>${esc(c.nome)}</b>${c.numero_exibicao ? ' · ' + esc(c.numero_exibicao) : ''} ${chipSt(s)}
+      <span class="wa-acoes">${c.qr_status !== 'open' ? `<button class="btn" data-act="wa-qr-ver" data-id="${c.id}">Mostrar QR Code</button>` : ''}<button class="btn" data-act="wa-qr-sair" data-id="${c.id}">Desconectar</button><button class="lnk" data-act="wa-qr-apagar" data-id="${c.id}">Remover</button></span></div>`; }).join('')}
+    ${E.qr ? `<div class="wa-qrimg"><img src="${E.qr.startsWith('data:') ? E.qr : 'data:image/png;base64,' + E.qr}" alt="QR Code"><p>No celular: WhatsApp Business › ⋮ › <b>Dispositivos conectados</b> › <b>Conectar dispositivo</b> e aponte para este código. Ele muda a cada poucos segundos.</p><button class="lnk" data-act="wa-qr-fechar">Fechar</button></div>` : ''}
+  </div>`;
+}
+async function chamarQr(corpo){
+  try { const { data, error } = await sb.functions.invoke('whatsapp-qr', { body: corpo });
+    let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
+    if(msg){ aviso(msg, true); return null; } return data;
+  } catch(e){ aviso(String(e.message || e), true); return null; }
+}
+// Mostra o QR e confere a cada 4 s até conectar (para depois de 3 minutos)
+function vigiarQr(conta){
+  clearInterval(WA._qrT); let n = 0;
+  WA._qrT = setInterval(async () => { n++;
+    if(n > 45 || !WA.evo.qr){ clearInterval(WA._qrT); return; }
+    const d = await chamarQr({ acao: n % 5 ? 'estado' : 'qr', conta_id: conta });
+    if(!d) return; const c = WA.contas.find(x => x.id === conta);
+    if(d.estado === 'open'){ clearInterval(WA._qrT); WA.evo.qr = null; const ct = await lerContas(); if(!ct.error) WA.contas = ct.data; aviso('WhatsApp conectado! As mensagens desse número já aparecem nas conversas.'); redesenha(); return; }
+    if(d.qr && d.qr !== WA.evo.qr){ WA.evo.qr = d.qr; redesenha(); }
+    if(c && d.estado) c.qr_status = d.estado;
+  }, 4000);
 }
 async function salvarConta(box){
   const v = k => (box.querySelector(`[name=${k}]`).value || '').trim();
@@ -1122,7 +1166,7 @@ const ACTS_DISP = {
     aviso(r.status === 'APPROVED' ? 'Modelo aprovado pela Meta.' : 'Modelo enviado. A Meta está analisando; use "Atualizar status" daqui a pouco.');
     WA.disp.criar = null; recarregarModelos(); },
   'wa-mod-sync': async el => { el.disabled = true; let ok = true;
-    for(const c of WA.contas) if(!(await chamarModelos({ conta_id:c.id }))) ok = false;
+    for(const c of WA.contas.filter(k => k.tipo !== 'qr')) if(!(await chamarModelos({ conta_id:c.id }))) ok = false;
     el.disabled = false; if(ok) aviso('Status dos modelos atualizado.'); recarregarModelos(); },
   'wa-mod-apagar': async el => { const m = (WA.disp.modelos||[]).find(x => x.id === el.dataset.id); if(!m) return;
     if(!confirm(`Apagar o modelo "${m.nome}" na Meta? Não dá para desfazer, e o mesmo nome só pode ser usado de novo depois de 30 dias.`)) return;
@@ -1171,6 +1215,32 @@ window.WA_ACTS = {
     const p = document.activeElement === t ? t.selectionStart : t.value.length; const antes = t.value.slice(0, p); const ins = (antes && !/\s$/.test(antes) ? ' ' : '') + '/';
     t.value = antes + ins + t.value.slice(p); WA.rascunho[WA.sel] = t.value; t.focus(); t.setSelectionRange(p + ins.length, p + ins.length); buscarSug(t); },
   'wa-salvar-conta': el => salvarConta(el.closest('.wa-conta')),
+  'wa-evo-salvar': async el => { const E = WA.evo; const url = (E.url ?? WA.cfg.evolution_url ?? '').trim().toLowerCase().replace(/\/+$/, '');
+    if(url && !/^https:\/\/[a-z0-9.-]+$/.test(url)) return aviso('Endereço inválido. Use algo como https://123-45-67-89.sslip.io', true);
+    if(!WA.cfg.evolution_secret_id && !(E.chave||'').trim()) return aviso('Cole a chave do servidor.', true);
+    el.disabled = true; const r = await sb.rpc('wa_evolution_definir', { p_url:url, p_chave:(E.chave||'').trim() || null }); el.disabled = false;
+    if(r.error) return aviso(r.error.message, true);
+    const cf = await sb.from('wa_config').select('*').maybeSingle(); if(!cf.error && cf.data) WA.cfg = cf.data;
+    E.chave = ''; E.url = undefined; aviso('Servidor do QR Code salvo.'); redesenha(); },
+  'wa-qr-novo': async () => { const E = WA.evo; E.ocupado = true; redesenha();
+    const d = await chamarQr({ acao:'criar', nome:(E.nome||'').trim() || 'WhatsApp (QR Code)' }); E.ocupado = false;
+    if(!d){ redesenha(); return; }
+    WA.contas.push(d.conta); E.nome = ''; E.qr = d.qr || null;
+    if(!E.qr){ const q = await chamarQr({ acao:'qr', conta_id:d.conta.id }); if(q && q.qr) E.qr = q.qr; }
+    redesenha(); if(E.qr) vigiarQr(d.conta.id); },
+  'wa-qr-ver': async el => { const id = el.dataset.id; el.disabled = true; const d = await chamarQr({ acao:'qr', conta_id:id }); el.disabled = false;
+    if(!d) return; const c = WA.contas.find(x => x.id === id);
+    if(d.estado === 'open'){ if(c) c.qr_status = 'open'; aviso('Esse número já está conectado.'); redesenha(); return; }
+    if(!d.qr) return aviso('O servidor ainda não gerou o QR Code. Tente de novo em alguns segundos.', true);
+    WA.evo.qr = d.qr; redesenha(); vigiarQr(id); },
+  'wa-qr-fechar': () => { WA.evo.qr = null; clearInterval(WA._qrT); redesenha(); },
+  'wa-qr-sair': async el => { if(!confirm('Desconectar este WhatsApp do CRM? Para voltar, é só escanear o QR Code de novo.')) return;
+    const id = el.dataset.id; if(await chamarQr({ acao:'sair', conta_id:id })){ const c = WA.contas.find(x => x.id === id); if(c) c.qr_status = 'close'; aviso('Desconectado.'); redesenha(); } },
+  'wa-qr-apagar': async el => { if(!confirm('Remover este número do CRM? As conversas antigas continuam guardadas.')) return;
+    const id = el.dataset.id; if(await chamarQr({ acao:'apagar', conta_id:id })){ WA.contas = WA.contas.filter(c => c.id !== id); aviso('Número removido.'); redesenha(); } },
+  'wa-nova-texto': async () => { const n = WA.nova; const texto = (n.texto||'').trim(); if(!texto) return aviso('Escreva a mensagem.', true);
+    const ok = await enviar({ conta_id:n.conta_id, telefone:n.telefone, cliente_id:n.cliente_id, texto }); if(!ok) return;
+    WA.nova = null; await carregar(); WA.carregado = true; abrir(ok.conversa_id); },
   'wa-buscar-modelos': async el => { const id = el.closest('.wa-conta').dataset.id; el.disabled = true;
     try { const { data, error } = await sb.functions.invoke('whatsapp-modelos', { body: { conta_id: id } });
       let msg = data && data.erro; if(error){ try { msg = (await error.context.json()).erro; } catch(_){ msg = error.message; } }
@@ -1740,7 +1810,9 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-bt]')){ const b = WA.form.botoes = WA.form.botoes || ['', '']; b[+t.dataset.waBt] = t.value; }
   else if(t.matches('[data-wa-q]')){ WA.q = t.value; clearTimeout(WA._t); WA._t = setTimeout(() => { redesenha(); const i = document.querySelector('[data-wa-q]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); }
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
-  else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value; });
+  else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value;
+  else if(t.matches('[data-wa-ntexto]')) WA.nova.texto = t.value;
+  else if(t.matches('[data-wa-evo]')) WA.evo[t.dataset.waEvo] = t.value; });
 document.addEventListener('change', async ev => { const t = ev.target;
   if(t.matches('[data-wa-chk]')){ WA.form[t.dataset.waF] = t.checked; redesenha(); return; }
   if(t.matches('[data-wa-aval]')){ WA.form.aval = t.checked; return; }
@@ -1913,6 +1985,8 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-lnk-nota{align-self:flex-start;font-size:12px;text-decoration:none}
 .wa-mo{grid-template-columns:0 minmax(0,1fr) auto auto}
 .wa.wa-so{grid-template-columns:1fr}.wa-cfg{gap:14px}.wa-cfg code{word-break:break-all;user-select:all}
+.wa-qrlin{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid var(--line,#dce1e9);padding-top:8px}.wa-qrlin .wa-acoes{margin-left:auto}
+.wa-qrimg{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}.wa-qrimg img{width:260px;height:260px;background:#fff;padding:8px;border-radius:8px}
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}
