@@ -345,7 +345,7 @@ html.estreito main{width:100%;max-width:1280px;justify-self:center}
 .stbtn{background:none;border:0;padding:0;cursor:pointer;border-radius:4px}.stbtn:hover .badge{filter:brightness(.92);box-shadow:0 0 0 2px var(--accent-soft)}.stbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge{display:inline-block;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:700;letter-spacing:.03em;color:#fff;white-space:nowrap;text-shadow:0 0 1px rgba(0,0,0,.25)}
 .topbar{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:-4px 0 4px}
-.gbusca{position:relative;flex:1;max-width:420px}.tbl{display:flex;align-items:center;gap:6px;flex:1;min-width:0}.wabtn{display:inline-flex;padding:4px;border-radius:50%}.wabtn svg{width:28px;height:28px;stroke:none!important}.wabtn .wab{fill:#25D366}.wabtn .waf{fill:#fff}.wabtn.on{box-shadow:0 0 0 2px #25D366}.col header[draggable]{cursor:grab}.gbusca input{width:100%}
+.gbusca{position:relative;flex:1;max-width:420px}.tbl{display:flex;align-items:center;gap:6px;flex:1;min-width:0}.wabtn{display:inline-flex;padding:4px;border-radius:50%;position:relative}.wabdg{position:absolute;top:-2px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#E5252A;color:#fff;font:700 11px/18px var(--f-display,system-ui);text-align:center;box-shadow:0 0 0 2px var(--surface,#fff);pointer-events:none}.wabtn svg{width:28px;height:28px;stroke:none!important}.wabtn .wab{fill:#25D366}.wabtn .waf{fill:#fff}.wabtn.on{box-shadow:0 0 0 2px #25D366}.col header[draggable]{cursor:grab}.gbusca input{width:100%}
 .gres{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:30;overflow:hidden}
 .gres button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:transparent;padding:8px 10px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;text-align:left}.gres button:hover,.gres button:focus{background:var(--surface-2)}
 .tbicons{display:flex;gap:4px;align-items:center}.tbicons .iconbtn{display:inline-flex;position:relative;padding:6px}.tbicons svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -383,7 +383,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.18</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.19</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -571,7 +571,21 @@ async function entrarSupabase(session){ S.sessao = session; S.meLogin = (session
   if(error || !u){ await sb.auth.signOut({scope:'local'}); S.meLogin = ''; telaLogin('Seu e-mail ainda não está liberado, ou seu acesso foi bloqueado. Peça ao master para cadastrar você em Empresa › Usuários.'); return false; }
   S.empresaId = u._empresa; S.meNome = u.nome || S.meLogin;
   try { const {data:emp} = await sb.from('empresas').select('id,nome,marca').eq('id', S.empresaId).maybeSingle(); if(emp){ S.marca = Object.assign({}, emp.marca || {}); S.empresaNome = emp.nome; aplicarMarca(); } } catch(e){}
+  setTimeout(waIniciarAviso, 800);
   return true; }
+/* v0.9.19: aviso de conversas não lidas no ícone do WhatsApp (conta conversas abertas com mensagem não lida, como no app do WhatsApp) */
+S.waNL = 0; let waAvisoCanal = null, waAvisoT = null;
+async function waContar(){ if(!sb || !window.vConversas || !pode('atendimento','ver')) return;
+  try { const {data, error} = await sb.from('wa_conversas').select('id').neq('status','encerrada').gt('nao_lidas', 0).limit(1000); if(error) return;
+    S.waNL = (data||[]).length; waPintarAviso(); } catch(e){} }
+function waPintarAviso(){ const n = S.waNL || 0; const a = document.querySelector('.topbar .wabtn'); const base = (S.marca && S.marca.nome || 'Wisecred') + ' CRM';
+  document.title = (n ? `(${n}) ` : '') + base;
+  if(!a) return; let b = a.querySelector('.wabdg'); if(!n){ if(b) b.remove(); a.title = 'Conversas do WhatsApp'; return; }
+  if(!b){ b = document.createElement('span'); b.className = 'wabdg'; a.appendChild(b); } b.textContent = n > 99 ? '99+' : n;
+  a.title = `${n} ${n===1 ? 'conversa com mensagem não lida' : 'conversas com mensagens não lidas'}`; }
+function waIniciarAviso(){ if(!sb || waAvisoCanal) return; if(!window.vConversas){ setTimeout(waIniciarAviso, 1500); return; } waContar();
+  waAvisoCanal = sb.channel('wa-aviso').on('postgres_changes', {event:'*', schema:'public', table:'wa_conversas'}, () => { clearTimeout(waAvisoT); waAvisoT = setTimeout(waContar, 600); }).subscribe();
+  setInterval(waContar, 60000); }
 /* v0.9.7: identidade Wisecred por padrão; outra empresa (white label) troca com empresas.marca {nome, subtitulo, logo, cor} */
 function marcaHtml(){ const m = S.marca || {}; const simb = (document.querySelector('.nav .brand .simb')||{}).src || '';
   return `<div class="brand"><img class="simb" src="${h(m.logo || simb)}" alt=""><div class="bt"><b class="wm">${h(m.nome || 'Wisecred')}</b><small class="sub">${h(m.nome ? (m.subtitulo||'') : 'Soluções Financeiras')}</small></div></div>`; }
@@ -679,7 +693,7 @@ function render(){
   const ae = document.activeElement; const foco = ae && ae.id && $('#main').contains(ae) ? {id:ae.id, s:ae.selectionStart, e:ae.selectionEnd} : null;
   document.querySelectorAll('#navlist a').forEach(a => { a.classList.toggle('on', a.dataset.r===rota); a.hidden = !pode(ROTA_MOD[a.dataset.r]||a.dataset.r, 'ver') || (a.dataset.r==='conversas' && !window.vConversas); });
   $('#conn').innerHTML = S.modo==='db' ? '<span class="dot"></span>Dados salvos na nuvem' : S.modo==='local' ? '<span class="dot local"></span>Modo demonstração' : '<span class="dot local"></span>Conectando…';
-  requestAnimationFrame(ajustarSub);
+  requestAnimationFrame(() => { ajustarSub(); waPintarAviso(); });
   let html = topbar();
   if(S.modo==='local') html += `<div class="banner">Modo demonstração: abra o sistema pelo link do Claude para salvar na nuvem. Aqui os dados ficam só neste navegador.</div>`;
   if(S.aviso) html += `<div class="banner">${h(S.aviso)}</div>`;
