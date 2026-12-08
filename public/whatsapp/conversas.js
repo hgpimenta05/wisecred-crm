@@ -312,6 +312,7 @@ function telaChat(){
         <button class="btn ic" data-act="wa-acao" data-v="retorno" title="Agendar retorno" aria-label="Agendar retorno">⏰</button>` : ''}
         ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button><button class="btn ic" data-act="wa-acao" data-v="cliente" title="Trocar ou desligar o cliente" aria-label="Trocar cliente">🔗</button>`
               : `<button class="btn" data-act="wa-acao" data-v="cliente">Ligar a um cliente</button>`}
+        ${typeof window.abrirSimuladorConsignado === 'function' ? `<button class="btn" data-act="wa-simular" title="Simular INSS/SIAPE com os últimos documentos que o cliente mandou">🧮 Simular</button>` : ''}
         ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
         ${c.atendente === eu() ? '' : `<button class="btn" data-act="wa-assumir">${c.atendente ? 'Transferir para mim' : 'Assumir'}</button>`}
         ${WA.equipe.length ? `<button class="btn" data-act="wa-acao" data-v="transferir">Transferir</button>` : ''}
@@ -1215,6 +1216,19 @@ window.WA_ACTS = {
     const p = document.activeElement === t ? t.selectionStart : t.value.length; const antes = t.value.slice(0, p); const ins = (antes && !/\s$/.test(antes) ? ' ' : '') + '/';
     t.value = antes + ins + t.value.slice(p); WA.rascunho[WA.sel] = t.value; t.focus(); t.setSelectionRange(p + ins.length, p + ins.length); buscarSug(t); },
   'wa-salvar-conta': el => salvarConta(el.closest('.wa-conta')),
+  // Simulador INSS/SIAPE (fica no CRM): leva as últimas fotos/PDFs que o cliente mandou nesta conversa
+  'wa-simular': async el => { const id = WA.sel, c = WA.conversas.find(x => x.id === id); if(!c) return;
+    const cli = c.cliente_id && st().clientes && st().clientes[c.cliente_id];
+    const docs = (WA.msgs[id]||[]).filter(m => m.direcao === 'entrada' && m.midia && m.midia.caminho && /^(image\/(jpe?g|png|webp)|application\/pdf)/.test(m.midia.mime||'')).slice(-4);
+    el.disabled = true; const arquivos = [];
+    for(const m of docs){ try { const r = await sb.storage.from('whatsapp').download(m.midia.caminho);
+      if(!r.error && r.data){ const ext = (m.midia.mime.split('/')[1]||'bin').replace('jpeg','jpg');
+        arquivos.push(new File([r.data], m.midia.nome || `documento-${m.id.slice(0,6)}.${ext}`, { type:m.midia.mime })); } } catch(_){} }
+    el.disabled = false;
+    const conv = String((cli && cli.convenio) || '').toUpperCase();
+    window.abrirSimuladorConsignado({ convenio: conv.includes('SIAPE') ? 'SIAPE' : conv.includes('INSS') ? 'INSS' : undefined,
+      nome: nomeConv(c), telefone: c.wa_id, clienteId: c.cliente_id || null, conversaId: id, arquivos,
+      enviar: async texto => { const ok = await enviar({ conversa_id:id, texto }); if(ok) await abrir(id); return !!ok; } }); },
   'wa-evo-salvar': async el => { const E = WA.evo; const url = (E.url ?? WA.cfg.evolution_url ?? '').trim().toLowerCase().replace(/\/+$/, '');
     if(url && !/^https:\/\/[a-z0-9.-]+$/.test(url)) return aviso('Endereço inválido. Use algo como https://123-45-67-89.sslip.io', true);
     if(!WA.cfg.evolution_secret_id && !(E.chave||'').trim()) return aviso('Cole a chave do servidor.', true);
