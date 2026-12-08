@@ -5,9 +5,10 @@
 //       -> confere as regras da base de conhecimento Wisecred e escreve a mensagem para o cliente
 // Os cálculos (valor liberado, parcela, portabilidade) são feitos na tela, com as taxas cadastradas: a IA não inventa taxa.
 // Segredos: OPENAI_API_KEY (obrigatório), OPENAI_MODELO (opcional, padrão gpt-4.1-mini),
-//   SIMULADOR_CHAVE (chave AES da base de regras). A base de conhecimento fica cifrada em public/simulador/regras.bin
+//   SIMULADOR_CHAVE (opcional; senão usa chave.ts, que não vai para o Git). A base de conhecimento fica cifrada em public/simulador/regras.bin
 //   (gzip + AES-GCM, 12 bytes de IV no começo) e só esta função consegue abrir.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { CHAVE } from "./chave.ts"; // fora do Git: gerado junto com public/simulador/regras.bin (scripts/cifrar-regras.mjs)
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -23,7 +24,7 @@ let REGRAS: Promise<Record<string, string>> | null = null;
 function regras(): Promise<Record<string, string>> {
   if (REGRAS) return REGRAS;
   REGRAS = (async () => {
-    const k = Deno.env.get("SIMULADOR_CHAVE"); if (!k) throw new Error("Falta o segredo SIMULADOR_CHAVE no Supabase.");
+    const k = Deno.env.get("SIMULADOR_CHAVE") || CHAVE; if (!k) throw new Error("Falta a chave da base de regras (SIMULADOR_CHAVE).");
     const r = await fetch(URL_REGRAS); if (!r.ok) throw new Error(`Não consegui baixar a base de regras (${r.status}).`);
     const buf = new Uint8Array(await r.arrayBuffer());
     const chave = await crypto.subtle.importKey("raw", Uint8Array.from(atob(k), (c) => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);

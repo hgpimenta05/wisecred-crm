@@ -5,3 +5,4 @@ public/config.js
 .env.*
 supabase/.temp/
 .vercel
+supabase/functions/simulador/chave.ts
