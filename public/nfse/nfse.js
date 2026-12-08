@@ -152,7 +152,7 @@ function formEmitir(base){
       <label class="f">CEP<input type="text" name="t_cep" value="${esc(e.cep)}" inputmode="numeric" placeholder="Busca o endereço"></label><label class="f s2">Logradouro<input type="text" name="t_xLgr" value="${esc(e.xLgr)}"></label><label class="f">Número<input type="text" name="t_nro" value="${esc(e.nro)}"></label>
       <label class="f s2">Bairro<input type="text" name="t_xBairro" value="${esc(e.xBairro)}"></label><label class="f">Complemento<input type="text" name="t_xCpl" value="${esc(e.xCpl)}"></label><label class="f">Município (IBGE)<input type="text" name="t_cMun" value="${esc(e.cMun)}" inputmode="numeric" title="Preenchido pelo CEP"><small class="muted" id="nfTomMun">${esc(e.municipio||'')}</small></label></div>
       <datalist id="nfTomadores">${conhecidos.map(t => `<option value="${esc(fDoc(t.doc))}">${esc(t.nome)}</option>`).join('')}</datalist>
-      <p class="muted" style="font-size:12px;margin:0">Endereço é opcional; se preencher, informe CEP, logradouro, número e bairro.</p></div>
+      <p class="muted" style="font-size:12px;margin:0">Endereço é opcional e só é enviado para tomador pessoa física (CPF). Para CNPJ, a Receita usa o endereço do cadastro dela.</p></div>
     <div class="fs"><div class="fshead"><h3>Serviço</h3></div>
       <label class="f">Descrição do serviço *<textarea name="descricao" rows="4" maxlength="2000">${esc(b.descricao ?? d.descricaoPadrao ?? '')}</textarea></label>
       <div class="g4"><label class="f">Valor (R$) *<input type="text" name="valor" value="${b.valor?dec2(b.valor):''}" inputmode="decimal"></label><label class="f">Competência *<input type="date" name="competencia" value="${esc(b.competencia || hojeBR())}" max="${hojeBR()}"></label>
