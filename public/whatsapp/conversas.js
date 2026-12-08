@@ -196,7 +196,7 @@ function listaFiltrada(funil){
     // Potenciais: ainda no menu de triagem ou com o robô, sem atendente
     if(WA.filtro === 'potenciais' && (c.atendente || !((c.triagem_em && !c.departamento_id) || c.ia_respostas > 0))) return false;
     if(WA.fDep && c.departamento_id !== WA.fDep) return false;
-    if(WA.filtro === 'minhas' && c.atendente !== eu()) return false;
+    if(WA.filtro === 'minhas' && c.atendente !== eu() && !(c.participantes||[]).includes(eu())) return false;
     if(WA.filtro === 'fila' && c.atendente) return false;
     if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
     if(WA.filtro === 'esperando' && !esperando(c)) return false;
@@ -315,7 +315,7 @@ function telaChat(){
         ${typeof window.abrirSimuladorConsignado === 'function' ? `<button class="btn" data-act="wa-simular" title="Simular INSS/SIAPE com os últimos documentos que o cliente mandou">🧮 Simular</button>` : ''}
         ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
         ${c.atendente === eu() ? '' : `<button class="btn" data-act="wa-assumir">${c.atendente ? 'Transferir para mim' : 'Assumir'}</button>`}
-        ${WA.equipe.length ? `<button class="btn" data-act="wa-acao" data-v="transferir">Transferir</button>` : ''}
+        ${WA.equipe.length ? `<button class="btn" data-act="wa-acao" data-v="transferir">Transferir</button>` : ''}${WA.equipe.length && 'participantes' in c ? `<button class="btn" data-act="wa-acao" data-v="participantes" title="Adicionar colega para ver e responder esta conversa">👥${(c.participantes||[]).length ? ' ' + c.participantes.length : ''}</button>` : ''}
         ${'bloqueado_em' in c && !c.bloqueado_em ? `<button class="btn ic" data-act="wa-acao" data-v="bloquear" title="Bloquear contato" aria-label="Bloquear contato">🚫</button>` : ''}
         ${c.bloqueado_em ? '' : c.status === 'encerrada' ? `<button class="btn" data-act="wa-status" data-v="aberta">Reabrir</button>` : (WA.motivos.length ? `<button class="btn" data-act="wa-acao" data-v="encerrar">Encerrar</button>` : `<button class="btn" data-act="wa-status" data-v="encerrada">Encerrar</button>`)}
       </div></header>
@@ -374,6 +374,11 @@ function painelAcao(c){
     <label>Para<select data-wa-f="para"><option value="">Fila (sem atendente)</option>${WA.equipe.filter(p => p.login !== c.atendente).map(p => `<option value="${esc(p.login)}"${f.para===p.login?' selected':''}>${esc(p.nome)}${p.login===eu()?' (eu)':''}</option>`).join('')}</select></label>
     <label>Recado para o colega (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: já mandou o contracheque, falta o extrato"></label>
     <div class="wa-acoes"><button class="btn pri" data-act="wa-transferir">Transferir</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+  if(WA.acao === 'participantes'){ const ps = c.participantes || [];
+    return `<div class="wa-painel"><b>Participantes</b><small>Quem for adicionado vê a conversa, as mensagens e as notas, e pode responder. A atendente responsável continua sendo ${esc(c.atendente ? nomeLogin(c.atendente) : 'ninguém (fila)')}.</small>
+    ${ps.length ? ps.map(l => `<div class="wa-qrlin"><span>${ponto(l)}${esc(nomeLogin(l))}</span><span class="wa-acoes"><button class="lnk" data-act="wa-part" data-l="${esc(l)}" data-on="">Tirar</button></span></div>`).join('') : '<small>Ninguém adicionado ainda.</small>'}
+    <label>Adicionar<select data-wa-f="part"><option value="">Escolha um colega…</option>${WA.equipe.filter(p => p.login !== c.atendente && !ps.includes(p.login)).map(p => `<option value="${esc(p.login)}"${f.part===p.login?' selected':''}>${esc(p.nome)}${p.login===eu()?' (eu)':''}</option>`).join('')}</select></label>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-part" data-on="1">Adicionar</button><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`; }
   if(WA.acao === 'encerrar') return `<div class="wa-painel"><b>Encerrar conversa</b>
     <label>Motivo<select data-wa-f="motivo"><option value="">Escolha…</option>${WA.motivos.map(m => `<option${f.motivo===m.nome?' selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Observação (opcional)<input data-wa-f="obs" value="${esc(f.obs||'')}" placeholder="Ex.: pedir extrato atualizado em março"></label>
@@ -1339,6 +1344,13 @@ window.WA_ACTS = {
   'wa-acao': el => { WA.acao = el.dataset.v || null; WA.form = {}; redesenha(); if(WA.acao === 'nota') requestAnimationFrame(() => { const t = document.querySelector('[data-wa-nota]'); if(t) t.focus(); }); },
   'wa-salvar-nota': async el => { const id = WA.sel; const t = (WA.notaTxt[id]||'').trim(); if(!t) return aviso('Escreva a nota.', true); el.disabled = true;
     if(await rpc('wa_nota', { p_conversa:id, p_texto:t }, 'Nota salva.')){ WA.notaTxt[id] = ''; WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
+  'wa-part': async el => { const id = WA.sel, on = !!el.dataset.on;
+    const l = on ? (WA.form.part || (document.querySelector('[data-wa-f=part]')||{}).value || '') : el.dataset.l;
+    if(!l) return aviso('Escolha o colega.', true); el.disabled = true;
+    const r = await sb.rpc('wa_participante', { p_conversa:id, p_login:l, p_incluir:on }); el.disabled = false;
+    if(r.error) return aviso(r.error.message, true);
+    const c = WA.conversas.find(x => x.id === id); if(c) c.participantes = r.data || [];
+    WA.form.part = ''; aviso(on ? nomeLogin(l) + ' agora participa desta conversa.' : nomeLogin(l) + ' saiu da conversa.'); await recarregarConversa(id); },
   'wa-transferir': async el => { const id = WA.sel; const f = WA.form; el.disabled = true;
     const para = f.para !== undefined ? f.para : (document.querySelector('[data-wa-f=para]')||{}).value || '';
     if(await rpc('wa_transferir', { p_conversa:id, p_para:para, p_nota:f.obs||null }, para ? 'Conversa transferida para ' + nomeLogin(para) + '.' : 'Conversa devolvida para a fila.')){ WA.acao = null; await recarregarConversa(id); } else el.disabled = false; },
