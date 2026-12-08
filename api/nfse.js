@@ -89,14 +89,17 @@ async function emitir(token, body) {
   const sef = clienteSefin(cert, ambiente);
   let xml;
   try {
-    const conteudo = infDpsXml({ cfg, n, tpAmb: AMBIENTES[ambiente].tpAmb, serie: ini.serie, numero: ini.numero, dhEmi: dataHoraBrasilia(new Date(Date.now() - 60000)) });
     const versoes = VERSOES[ambiente];
-    xml = assinarDocumento({ raiz: 'DPS', inf: 'infDPS', id, conteudo, keyPem: cert.keyPem, certB64: cert.certB64, versao: versoes[0] });
+    const dhEmi = dataHoraBrasilia(new Date(Date.now() - 60000));
+    // O conteúdo muda conforme a versão do leiaute (1.02 tem finNFSe e outra ordem no cServ), então assina de novo
+    const montar = versao => assinarDocumento({ raiz: 'DPS', inf: 'infDPS', id, versao, keyPem: cert.keyPem, certB64: cert.certB64,
+      conteudo: infDpsXml({ cfg, n, tpAmb: AMBIENTES[ambiente].tpAmb, serie: ini.serie, numero: ini.numero, dhEmi, versao }) });
+    xml = montar(versoes[0]);
     let r;
     try {
       r = await sef.emitir(xml);
-      // Ambiente mudou de versão do leiaute: reenvia a mesma DPS (recusada, número não foi usado) com a outra versão
-      if (!(r.dados && r.dados.nfseXmlGZipB64) && erroDeVersao(errosDe(r))) { xml = comVersao(xml, versoes[1]); r = await sef.emitir(xml); }
+      // Ambiente quer a outra versão do leiaute: reenvia a mesma DPS (foi recusada, o número não foi usado)
+      if (!(r.dados && r.dados.nfseXmlGZipB64) && erroDeVersao(errosDe(r))) { xml = montar(versoes[1]); r = await sef.emitir(xml); }
     }
     catch (e) {
       await rpc(token, 'nfse_atualizar', { p_chave: CHAVE, p_id: ini.id, p_campos: { situacao: 'erro', xml_dps: xml, erros: [{ codigo: 'REDE', descricao: 'Sem resposta do Emissor Nacional: ' + e.message + ' Use "Consultar" para saber se a nota saiu.' }] } });
