@@ -52,3 +52,30 @@ export function juntarPlugin(atual: Plugin | null, b: Record<string, any>, por: 
   const nomes = (atual?.nome ? atual.nome.split(" + ") : []).filter((n) => n !== raiz).concat(raiz);
   return { enviadoEm: new Date().toISOString(), por, nome: nomes.join(" + "), arquivos };
 }
+
+// Multiplicador (meta %) das tabelas do plugin: tabelas em markdown com colunas "Banco" e "Meta"/"Multiplicador".
+// O produto sai do título da seção (Novo, Cartão, Portabilidade) e o convênio da parte da base (INSS/SIAPE).
+export type Meta = { conv: string; prod: string; banco: string; tabela: string; prazo: number | null; meta: number; secao: string };
+export function extrairMetas(conv: string, texto: string): Meta[] {
+  const out: Meta[] = []; let secao = ""; const linhas = texto.split("\n");
+  const prodDe = (t: string) => /cart|rmc|rcc|saque/i.test(t) ? "Cartão" : /port|refin|compra/i.test(t) ? "Portabilidade" : /novo|margem livre/i.test(t) ? "Novo" : "";
+  const cel = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  const num = (s: string) => { const m = /(\d+(?:[.,]\d+)?)\s*%/.exec(s) || /^(\d+(?:[.,]\d+)?)$/.exec(s.trim()); return m ? Number(m[1].replace(",", ".")) : NaN; };
+  for (let i = 0; i < linhas.length; i++) {
+    const l = linhas[i];
+    if (/^#{1,6}\s/.test(l)) { secao = l.replace(/^#+\s*/, "").trim(); continue; }
+    if (!/^\s*\|/.test(l) || !/^\s*\|?\s*:?-{3,}/.test(linhas[i + 1] ?? "")) continue;
+    const cab = cel(l).map((c) => c.toLowerCase());
+    const iB = cab.findIndex((c) => /^banco/.test(c)), iM = cab.findIndex((c) => /meta|multiplicador|^%$/.test(c));
+    if (iB < 0 || iM < 0) continue;
+    const iP = cab.findIndex((c) => /prazo/.test(c)), iT = cab.findIndex((c) => /tabela|faixa|produto|opera/.test(c));
+    const ctx = secao + " " + linhas.slice(Math.max(0, i - 3), i).join(" ");
+    for (i += 2; i < linhas.length && /^\s*\|/.test(linhas[i]); i++) {
+      const c = cel(linhas[i]); const meta = num(c[iM] ?? ""); if (!c[iB] || !isFinite(meta)) continue;
+      const tabela = iT >= 0 ? c[iT] : ""; const p = iP >= 0 ? parseInt(c[iP]) : NaN;
+      out.push({ conv, prod: prodDe(tabela) || prodDe(ctx), banco: c[iB], tabela, prazo: isFinite(p) ? p : null, meta, secao });
+    }
+    i--;
+  }
+  return out;
+}

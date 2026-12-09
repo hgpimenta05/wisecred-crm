@@ -4,6 +4,7 @@
 //   { acao:'analisar', convenio, dados, resultados, objetivo?, atendente? }
 //       -> confere as regras da base de conhecimento Wisecred e escreve a mensagem para o cliente
 // Os cálculos (valor liberado, parcela, portabilidade) são feitos na tela, com as taxas cadastradas: a IA não inventa taxa.
+//   { acao:'metas' } -> multiplicadores (meta %) lidos das tabelas do plugin/base
 //   { acao:'base_status' } / { acao:'base_enviar', zip?:{nome, base64}, arquivos?:[{caminho, texto}] }   (só master)
 //       -> o master sobe o plugin do Claude (.plugin/.zip ou os .md); a base passa a vir dele (bucket privado simulador-base)
 // IA: { ia:'claude-sonnet-5-5'|'claude-opus-5-5'|'openai' }. Claude usa ANTHROPIC_API_KEY; OpenAI usa OPENAI_API_KEY.
@@ -13,7 +14,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@1.18.0";
 import { strFromU8, gzipSync, gunzipSync, strToU8 } from "npm:fflate@0.8.2";
-import { montarBase, juntarPlugin, type Plugin } from "./base.ts";
+import { montarBase, juntarPlugin, extrairMetas, type Plugin } from "./base.ts";
 import { CHAVE } from "./chave.ts"; // fora do Git: gerado junto com public/simulador/regras.bin (scripts/cifrar-regras.mjs)
 
 const cors = {
@@ -80,6 +81,11 @@ Deno.serve(async (req) => {
     if (b.acao === "base_status" || b.acao === "base_enviar") {
       if (!(eu as any).master) return resp({ erro: "Só o master atualiza a base do plugin." }, 403);
       return b.acao === "base_status" ? await baseStatus() : await baseEnviar(b, eu as any);
+    }
+    if (b.acao === "metas") {
+      // multiplicadores (meta %) das tabelas do plugin/base, para a coluna Meta do simulador
+      const r = await regras();
+      return resp({ metas: [...extrairMetas("INSS", r.REGRAS_INSS ?? ""), ...extrairMetas("SIAPE", r.REGRAS_SIAPE ?? "")], base: r.BASE_DATA ?? "" });
     }
     const ia = escolherIA(b.ia);
     if (!ia) return resp({ erro: "A IA ainda não foi ligada: falta o segredo ANTHROPIC_API_KEY (Claude) ou OPENAI_API_KEY no Supabase." }, 400);
@@ -196,6 +202,7 @@ async function analisar(ia: IA, convenio: string, b: Record<string, any>) {
 Responda em português do Brasil. Use SOMENTE a base de conhecimento abaixo (${BASE_DATA}) e os números calculados pela tela.
 Nunca invente taxa, coeficiente, banco, prazo ou regra que não esteja na base ou nos dados. Se a base não cobre algo, diga "conferir com a promotora".
 Não refaça as contas: os valores liberados, parcelas, saldos e trocos já vêm calculados com as taxas cadastradas pela empresa.
+Regras fixas da Wisecred: (1) a parcela mínima aceita pelos bancos é R$ 30,00; opção com "abaixo_parcela_minima_30": true não pode ser oferecida. (2) Saque complementar de cartão só no banco onde aquele cartão já está averbado (RMC no banco do RMC, cartão benefício no banco do cartão benefício); veja "avisos_cartao". (3) "meta_pct" é o multiplicador de meta da tabela.
 
 === BASE DE CONHECIMENTO ${convenio} ===
 ${base}
