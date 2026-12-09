@@ -99,7 +99,8 @@ const CAMPOS = `{
   "situacao_beneficio": "INSS: ex.: 'Ativo', 'Bloqueado para empréstimo'", "uf": "", "banco_pagamento": "banco/agência onde recebe",
   "matricula": "SIAPE", "orgao": "SIAPE: órgão", "upag": "SIAPE: UPAG", "situacao_funcional": "SIAPE: ativo, aposentado, pensionista…",
   "renda_bruta": null, "renda_liquida": null,
-  "base_calculo_margem": "INSS: base de cálculo da margem. SIAPE: líquido do compulsório (rendimentos menos descontos obrigatórios: IR, PSS/previdência, pensão alimentícia…), que é a base das margens",
+  "base_calculo_margem": "INSS: base de cálculo da margem. SIAPE: soma dos rendimentos fixos do mês (sem 13º/gratificação natalina, férias ou atrasados)",
+  "liquido_compulsorio": "SIAPE: 'Líquida Compulsória' do extrato de consignações do SouGov",
   "margem_emprestimo": null, "margem_rmc": null, "margem_rcc": null,
   "margem_emprestimo_usada": null,
   "contratos": [{ "tipo": "emprestimo | rmc | rcc", "banco": "", "contrato": "", "parcela": null, "prazo_total": null,
@@ -177,6 +178,9 @@ ${CAMPOS}
 Regras de leitura:
 - Valores em reais como número (ex.: 1234.56). Taxas em % ao mês como número (ex.: 1.85).
 - Margens: use o valor DISPONÍVEL que o documento mostra (no HISCON/extrato do INSS: "margem consignável disponível" para empréstimo, RMC e RCC; no SouGov: margem disponível de empréstimo 35%, cartão de crédito 5% e cartão benefício 5%). Se só houver contracheque, deixe as margens null e preencha renda_bruta, renda_liquida e base_calculo_margem.
+- Extrato de Consignações Vigentes do SouGov (SIAPE): o quadro do topo traz "Bruta/Líquida Compulsória", "Bruta/Líquida Facultativa", "Bruta/Líquida Cartão" e "Bruta/Líquida Cartão Benefício". Use: liquido_compulsorio = Líquida Compulsória; margem_emprestimo = Líquida Facultativa; margem_rmc = Líquida Cartão; margem_rcc = Líquida Cartão Benefício (valores LÍQUIDOS, nunca os brutos nem os "Total").
+  Os contratos vêm em três quadros: "Novo Contrato e Renovação" = tipo emprestimo; "Saques com Cartão de Crédito" = rmc; "Cartão Consignado de Benefício" = rcc. Em cada linha: "Número do Contrato" = contrato; banco = o nome depois do traço na Rubrica (ex.: "34116 - EMPREST BCO OFICIAL - BCO BRAS" → "BCO BRAS"); a coluna "Parcela" no formato "003/120" é parcela ATUAL/PRAZO TOTAL (parcelas_pagas = 3, prazo_total = 120, parcelas_restantes = 117), NÃO é valor; o valor é a coluna "Valor da Parcela". Ignore as colunas Sequência e Prioridade.
+- Contracheque SIAPE: em DESCONTOS, a coluna PRAZO é o número de parcelas restantes e VALOR é a parcela. Não confunda adiantamento de 13º, IR ou PSS com consignado. Se houver extrato do SouGov, os contratos e margens vêm dele; do contracheque use renda, nome, matrícula, órgão e UPAG.
 - "parcela" é o valor MENSAL descontado daquele contrato (coluna "Valor da parcela"/"Parcela"/"Valor" da linha do contrato). Nunca use o valor total do contrato, o valor emprestado, o saldo devedor nem a soma de vários meses. No extrato de consignações do SouGov, cada consignação aparece uma vez com o valor mensal; se o mesmo contrato aparecer em várias competências, use o valor de uma competência só.
 - Em "contrato" coloque o número do contrato/ADE/identificador da consignação, exatamente como aparece.
 - Liste em "contratos" só os descontos de consignado (empréstimos e cartões), cada um uma vez, com os dados que aparecem. Calcule parcelas_restantes = prazo_total - parcelas_pagas quando der.

@@ -392,7 +392,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.23</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.24</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -2448,7 +2448,7 @@ const SIM_CAMPOS = {
   INSS: [['nome','Nome'],['cpf','CPF'],['nascimento','Nascimento','date'],['idade','Idade','n'],['beneficio','Benefício (NB)'],['especie','Espécie'],['situacao_beneficio','Situação do benefício'],['uf','UF'],
          ['renda_bruta','Valor do benefício','$'],['base_calculo_margem','Base de cálculo da margem','$'],['margem_emprestimo','Margem livre empréstimo (35%)','$'],['margem_rmc','Margem RMC (5%)','$'],['margem_rcc','Margem RCC (5%)','$']],
   SIAPE: [['nome','Nome'],['cpf','CPF'],['nascimento','Nascimento','date'],['idade','Idade','n'],['matricula','Matrícula'],['orgao','Órgão'],['upag','UPAG'],['situacao_funcional','Situação funcional'],
-         ['renda_bruta','Renda bruta','$'],['base_calculo_margem','Líquido do compulsório','$'],['renda_liquida','Renda líquida','$'],['margem_emprestimo','Margem livre empréstimo (35%)','$'],['margem_rmc','Margem RMC / cartão de crédito (5%)','$'],['margem_rcc','Margem cartão benefício (5%)','$']]
+         ['renda_bruta','Renda bruta (sem 13º)','$'],['base_calculo_margem','Base da margem (rendimentos)','$'],['liquido_compulsorio','Líquido do compulsório','$'],['renda_liquida','Renda líquida','$'],['margem_emprestimo','Líquida facultativa / margem empréstimo (35%)','$'],['margem_rmc','Líquida cartão / RMC (5%)','$'],['margem_rcc','Líquida cartão benefício (5%)','$']]
 };
 const SIM_CCOLS = [['tipo','Tipo'],['banco','Banco'],['parcela','Parcela','$'],['prazo_total','Prazo','n'],['parcelas_pagas','Pagas','n'],['parcelas_restantes','Restantes','n'],['taxa_mensal','Taxa % a.m.','p'],['saldo_devedor','Saldo devedor','$']];
 function simNovo(conv){ return {conv: conv || 'INSS', sel:{}, resumo:null, arqs:[], dados:{}, contratos:[], analise:null, lendo:false, analisando:false, edTaxas:false, objetivo:'', ctx:{}, taxasEd:null}; }
@@ -2534,7 +2534,7 @@ function simResHtml(){ const r = simCalcular(); const s = S.sim;
   const mg = r.margens, est = x => x.est ? '<small class="chip warn">calculada</small>' : '';
   const ck = o => `<td class="c"><input type="checkbox" data-simsel="${h(o.k)}" ${s.sel[o.k]?'checked':''} aria-label="Ofertar ao cliente"></td>`;
   const mt = o => `<td class="r num">${o.meta ? String(o.meta).replace('.',',') + '%' : '—'}</td>`;
-  return `<div class="simkpis"><div><span>Idade</span><b>${r.idade!=null ? r.idade + ' anos' : '—'}</b></div><div><span>${s.conv==='SIAPE' ? 'Líquido do compulsório' : 'Base de cálculo'}</span><b>${mg.base ? money(mg.base) : '—'}</b></div>
+  return `<div class="simkpis"><div><span>Idade</span><b>${r.idade!=null ? r.idade + ' anos' : '—'}</b></div><div><span>${s.conv==='SIAPE' ? 'Líquido do compulsório' : 'Base de cálculo'}</span><b>${s.conv==='SIAPE' ? (simNum(s.dados.liquido_compulsorio) ? money(simNum(s.dados.liquido_compulsorio)) : '—') : mg.base ? money(mg.base) : '—'}</b></div>
     <div><span>Margem líquida (35%)</span><b>${money(mg.emp.v)}</b>${est(mg.emp)}</div><div><span>${s.conv==='SIAPE' ? 'Cartão benefício líquido' : 'RCC líquido'}</span><b>${money(mg.rcc.v)}</b>${est(mg.rcc)}</div><div><span>RMC líquido</span><b>${money(mg.rmc.v)}</b>${est(mg.rmc)}</div>
     <div><span>Parcela usada</span><b>${money(r.parcelaUsada)}</b><small class="muted">com margem de segurança</small></div></div>
   <p class="muted" style="font-size:12.5px;margin:6px 0 0">Marque na primeira coluna as ofertas que quer apresentar; o resumo para o cliente aparece no fim. Meta = multiplicador da tabela.</p>
