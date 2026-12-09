@@ -364,7 +364,7 @@ td.ck,th.ck{width:30px;padding-right:0}
 .simseg{display:flex;gap:6px;align-items:center}.simseg>button[data-v]{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 18px;font-weight:700;cursor:pointer;color:var(--ink)}.simseg>button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .simgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .simarqs{display:flex;flex-wrap:wrap;gap:6px}
-.simct input,.simct select{width:100%;min-width:64px;padding:5px 6px;font-size:13px}.simct td{max-width:150px}.simct td{padding:4px}
+.simct input,.simct select{width:100%;min-width:64px;padding:5px 6px;font-size:13px}.simct .simsub{margin-top:3px;font-size:12px}.simct small.simsub{display:block;text-align:right}.simct td{max-width:150px}.simct td{padding:4px}
 .simkpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:6px}.simkpis>div{background:var(--surface-2);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}.simkpis span{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.simkpis b{font-family:var(--f-mono);font-size:18px}
 .simport{border-top:1px solid var(--line);padding:10px 0 4px;font-size:13.5px;display:flex;flex-direction:column;gap:6px}
 .simalertas{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px;font-size:13.5px}.simalertas li{display:flex;gap:8px;align-items:baseline}
@@ -392,7 +392,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.22</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.23</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -2436,43 +2436,59 @@ const SIM_TAXAS_PADRAO = [
   {id:'s9', conv:'SIAPE', prod:'Portabilidade', banco:'Inter', tabela:'Refin da port 1,74% (até 65 anos)', prazo:120, coef:'0,0204', taxa:'', idadeMin:'', idadeMax:'65', fonte:'Informativo SIAPE 25/05/2026 (parcela acima de R$ 100)'},
   {id:'s10', conv:'SIAPE', prod:'Portabilidade', banco:'Inter', tabela:'Refin da port com seguro (66 a 70 anos)', prazo:120, coef:'0,02127', taxa:'', idadeMin:'66', idadeMax:'70', fonte:'Informativo SIAPE 01/07/2026'}
 ];
+SIM_TAXAS_PADRAO.forEach(t => { const m = /meta (\d+)%/.exec(t.fonte||''); t.meta = m ? m[1] : ''; });
 const simNum = v => { if(typeof v==='number') return isFinite(v) ? v : 0; let s = String(v ?? '').trim().replace(/[R$%\s]/g,''); if(!s) return 0;
   if(s.includes(',')) s = s.replace(/\./g,'').replace(',','.'); else if(/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,''); const n = Number(s); return isFinite(n) ? n : 0; };
 const simFator = (taxaPct, n) => { const i = taxaPct/100; return !n ? 0 : i ? i / (1 - Math.pow(1+i, -n)) : 1/n; };
 const simCoef = t => simNum(t.coef) || (simNum(t.taxa) && +t.prazo ? simFator(simNum(t.taxa), +t.prazo) : 0);
-const simTaxas = () => Array.isArray((S.cadDoc||{}).simTaxas) ? S.cadDoc.simTaxas : SIM_TAXAS_PADRAO;
+const simTaxas = () => (Array.isArray((S.cadDoc||{}).simTaxas) ? S.cadDoc.simTaxas : SIM_TAXAS_PADRAO).map(t => t.meta!=null && t.meta!=='' ? t : Object.assign({}, t, {meta: (/meta (\d+)%/.exec(t.fonte||'')||[])[1] || ''}));
+const simMeta = t => simNum(t.meta) ? `${String(simNum(t.meta)).replace('.',',')}%` : '—';
 const simPodeTaxas = () => souMaster() || pode('comissao','editar');
 const SIM_CAMPOS = {
   INSS: [['nome','Nome'],['cpf','CPF'],['nascimento','Nascimento','date'],['idade','Idade','n'],['beneficio','Benefício (NB)'],['especie','Espécie'],['situacao_beneficio','Situação do benefício'],['uf','UF'],
          ['renda_bruta','Valor do benefício','$'],['base_calculo_margem','Base de cálculo da margem','$'],['margem_emprestimo','Margem livre empréstimo (35%)','$'],['margem_rmc','Margem RMC (5%)','$'],['margem_rcc','Margem RCC (5%)','$']],
   SIAPE: [['nome','Nome'],['cpf','CPF'],['nascimento','Nascimento','date'],['idade','Idade','n'],['matricula','Matrícula'],['orgao','Órgão'],['upag','UPAG'],['situacao_funcional','Situação funcional'],
-         ['renda_bruta','Renda bruta','$'],['renda_liquida','Renda líquida','$'],['base_calculo_margem','Base de cálculo da margem','$'],['margem_emprestimo','Margem livre empréstimo (35%)','$'],['margem_rmc','Margem cartão de crédito (5%)','$'],['margem_rcc','Margem cartão benefício (5%)','$']]
+         ['renda_bruta','Renda bruta','$'],['base_calculo_margem','Líquido do compulsório','$'],['renda_liquida','Renda líquida','$'],['margem_emprestimo','Margem livre empréstimo (35%)','$'],['margem_rmc','Margem RMC / cartão de crédito (5%)','$'],['margem_rcc','Margem cartão benefício (5%)','$']]
 };
 const SIM_CCOLS = [['tipo','Tipo'],['banco','Banco'],['parcela','Parcela','$'],['prazo_total','Prazo','n'],['parcelas_pagas','Pagas','n'],['parcelas_restantes','Restantes','n'],['taxa_mensal','Taxa % a.m.','p'],['saldo_devedor','Saldo devedor','$']];
-function simNovo(conv){ return {conv: conv || 'INSS', arqs:[], dados:{}, contratos:[], analise:null, lendo:false, analisando:false, edTaxas:false, objetivo:'', ctx:{}, taxasEd:null}; }
+function simNovo(conv){ return {conv: conv || 'INSS', sel:{}, resumo:null, arqs:[], dados:{}, contratos:[], analise:null, lendo:false, analisando:false, edTaxas:false, objetivo:'', ctx:{}, taxasEd:null}; }
 S.sim = S.sim || simNovo();
+const SIM_TAXA_PADRAO = 1.5;
+// taxa a partir de valor emprestado, prazo e parcela (Price); null se não fechar
+function simTaxaDe(pv, n, pmt){ if(!(pv > 0 && n > 0 && pmt > 0) || pmt * n <= pv) return null; let lo = 0.00001, hi = 0.2;
+  for(let k = 0; k < 80; k++){ const mid = (lo + hi) / 2; if(pv * simFator(mid*100, n) > pmt) hi = mid; else lo = mid; }
+  const t = (lo + hi) / 2 * 100; return t > 0.1 && t < 15 ? Math.round(t * 100) / 100 : null; }
+const simRest = c => simNum(c.parcelas_restantes) || Math.max(0, simNum(c.prazo_total) - simNum(c.parcelas_pagas));
+const simSaldo = c => { const r = simRest(c), t = simNum(c.taxa_mensal), p = simNum(c.parcela); return r > 0 && p ? p / simFator(t, r) : 0; };
+// completa a taxa dos empréstimos sem taxa: INSS tenta calcular pelo extrato; senão 1,50% a.m.
+function simCompletarTaxas(){ const s = S.sim; s.contratos.forEach(c => { if((c.tipo||'emprestimo')!=='emprestimo' || simNum(c.taxa_mensal)) return;
+  const t = s.conv==='INSS' ? simTaxaDe(simNum(c.valor_emprestado), simNum(c.prazo_total), simNum(c.parcela)) : null;
+  c.taxa_mensal = t || SIM_TAXA_PADRAO; c.taxaOrigem = t ? 'calculada' : 'padrão'; }); }
+function simMargens(){ const s = S.sim, d = s.dados, base = simNum(d.base_calculo_margem);
+  const usado = tp => s.contratos.filter(c => (c.tipo||'emprestimo')===tp).reduce((a, c) => a + simNum(c.parcela), 0);
+  const um = (k, pct, tp) => { const v = simNum(d[k]); if(v || !base) return {v, est:false}; return {v: Math.max(0, base * pct - usado(tp)), est:true}; };
+  return {base, emp: um('margem_emprestimo', 0.35, 'emprestimo'), rmc: um('margem_rmc', 0.05, 'rmc'), rcc: um('margem_rcc', 0.05, 'rcc')}; }
 function simIdade(){ const d = S.sim.dados; if(d.nascimento){ const x = idade(d.nascimento); if(x!=null) return x; } return simNum(d.idade) || null; }
-function simMargemLivre(){ const d = S.sim.dados; let m = simNum(d.margem_emprestimo), est = false;
-  if(!m && simNum(d.base_calculo_margem)){ m = Math.max(0, simNum(d.base_calculo_margem) * 0.35 - S.sim.contratos.filter(c => (c.tipo||'emprestimo')==='emprestimo').reduce((s,c) => s + simNum(c.parcela), 0)); est = true; }
-  return {m, est}; }
+function simMargemLivre(){ const e = simMargens().emp; return {m:e.v, est:e.est}; }
 const simSeg = m => m >= 100 ? Math.floor(m/10)*10 : Math.floor(m); // margem de segurança: arredonda a parcela para baixo
 function simIdadeOk(t, id){ if(id==null) return true; const a = simNum(t.idadeMin), b = simNum(t.idadeMax); return (!a || id >= a) && (!b || id <= b); }
 function simCalcular(){ const conv = S.sim.conv, id = simIdade(), ts = simTaxas().filter(t => t.conv===conv && t.ativo!==false && simCoef(t));
   const {m, est} = simMargemLivre(); const parc = simSeg(m);
-  const novo = ts.filter(t => t.prod==='Novo').map(t => ({banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:simCoef(t), parcela:parc, liberado: parc ? parc / simCoef(t) : 0, idadeOk:simIdadeOk(t, id), fonte:t.fonte}))
+  const novo = ts.filter(t => t.prod==='Novo').map(t => ({k:'n|'+t.banco+'|'+t.tabela+'|'+t.prazo, banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:simCoef(t), meta:simNum(t.meta), parcela:parc, liberado: parc ? parc / simCoef(t) : 0, idadeOk:simIdadeOk(t, id), fonte:t.fonte}))
     .sort((a,b) => (b.idadeOk - a.idadeOk) || b.liberado - a.liberado);
   const cartoes = [];
-  [['margem_rmc','Cartão RMC'],['margem_rcc','Cartão RCC']].forEach(([k, prod]) => { const mg = simNum(S.sim.dados[k]); if(!mg) return; const p = simSeg(mg);
-    ts.filter(t => t.prod===prod || t.prod==='Cartão').forEach(t => cartoes.push({margem:prod, banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:simCoef(t), parcela:p, liberado:p / simCoef(t), idadeOk:simIdadeOk(t, id), fonte:t.fonte})); });
+  const mgs = simMargens();
+  [['rmc','Cartão RMC'],['rcc','Cartão RCC']].forEach(([k, prod]) => { const mg = mgs[k].v; if(!mg) return; const p = simSeg(mg);
+    ts.filter(t => t.prod===prod || t.prod==='Cartão').forEach(t => cartoes.push({k:'c|'+prod+'|'+t.banco+'|'+t.tabela+'|'+t.prazo, meta:simNum(t.meta), margem:prod, banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:simCoef(t), parcela:p, liberado:p / simCoef(t), idadeOk:simIdadeOk(t, id), fonte:t.fonte})); });
   cartoes.sort((a,b) => (b.idadeOk - a.idadeOk) || b.liberado - a.liberado);
   const ports = ts.filter(t => t.prod==='Portabilidade');
   const port = S.sim.contratos.map((c, i) => ({c, i})).filter(({c}) => (c.tipo||'emprestimo')==='emprestimo' && simNum(c.parcela)).map(({c, i}) => {
-    const parcela = simNum(c.parcela); const rest = simNum(c.parcelas_restantes) || (simNum(c.prazo_total) - simNum(c.parcelas_pagas)) || 0;
-    let saldo = simNum(c.saldo_devedor), saldoEst = false; if(!saldo && simNum(c.taxa_mensal) && rest > 0){ saldo = parcela / simFator(simNum(c.taxa_mensal), rest); saldoEst = true; }
-    const ops = saldo ? ports.map(t => { const k = simCoef(t); return {banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:k, novaParcela:saldo * k, economia:parcela - saldo * k, troco:parcela / k - saldo, idadeOk:simIdadeOk(t, id), fonte:t.fonte}; })
+    const parcela = simNum(c.parcela); const rest = simRest(c);
+    const saldo = simSaldo(c), saldoEst = true;
+    const ops = saldo ? ports.map(t => { const k = simCoef(t); return {k:'p|'+i+'|'+t.banco+'|'+t.tabela+'|'+t.prazo, meta:simNum(t.meta), banco:t.banco, tabela:t.tabela, prazo:+t.prazo, coef:k, novaParcela:saldo * k, economia:parcela - saldo * k, troco:parcela / k - saldo, idadeOk:simIdadeOk(t, id), fonte:t.fonte}; })
       .sort((a,b) => (b.idadeOk - a.idadeOk) || b.troco - a.troco) : [];
-    return {i, banco:c.banco||'Contrato', parcela, restantes:rest, pagas:simNum(c.parcelas_pagas), taxa:simNum(c.taxa_mensal), saldo, saldoEst, ops}; });
-  return {convenio:conv, idade:id, margemLivre:m, margemEstimada:est, parcelaUsada:parc, novo, cartoes, portabilidade:port}; }
+    return {i, banco:c.banco||'Contrato', contrato:c.contrato||'', parcela, restantes:rest, total:simNum(c.prazo_total), pagas:simNum(c.parcelas_pagas), taxa:simNum(c.taxa_mensal), saldo, saldoEst, ops}; });
+  return {convenio:conv, idade:id, margens:mgs, margemLivre:m, margemEstimada:est, parcelaUsada:parc, novo, cartoes, portabilidade:port}; }
 
 function simHtml(modal){ return `<div id="simWrap" class="simwrap${modal?' modal':''}">${simInner(modal)}</div>`; }
 function simInner(modal){ const s = S.sim; const C = SIM_CAMPOS[s.conv]; const ctx = s.ctx || {};
@@ -2484,7 +2500,7 @@ function simInner(modal){ const s = S.sim; const C = SIM_CAMPOS[s.conv]; const c
   <div class="simseg" role="tablist">${['INSS','SIAPE'].map(c => `<button type="button" data-sim="conv" data-v="${c}" class="${s.conv===c?'on':''}" role="tab" aria-selected="${s.conv===c}">${c}</button>`).join('')}
     ${modal ? `<span style="flex:1"></span><button type="button" class="btn sm" data-sim="taxas">Tabelas</button><button type="button" class="btn sm" data-sim="limpar">Nova</button>` : ''}</div>
   <div class="panel"><header><h2>1. Documentos do cliente</h2></header><div class="body simdocs">
-    <p class="muted" style="margin:0 0 8px;font-size:13px">${s.conv==='INSS' ? 'Extrato de empréstimos (HISCON do Meu INSS) e, se tiver, o extrato de pagamento do benefício.' : 'Extrato de consignações do SouGov e o contracheque mais recente.'} PDF, JPG ou PNG, até 6 arquivos.</p>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">INSS: extrato de empréstimos (HISCON). SIAPE: extrato de consignações do SouGov e o contracheque. A IA reconhece sozinha se é INSS ou SIAPE. PDF, JPG ou PNG, até 6 arquivos.</p>
     <div class="simarqs">${s.arqs.map((a, i) => `<span class="tag">${h(a.nome)} <small class="muted">${(a.tam/1024/1024).toFixed(1)} MB</small><button type="button" class="iconbtn" data-sim="arq-rm" data-i="${i}" aria-label="Tirar ${h(a.nome)}">✕</button></span>`).join('') || '<span class="muted" style="font-size:13px">Nenhum arquivo anexado.</span>'}</div>
     <div class="actions" style="margin-top:10px;justify-content:flex-start"><label class="btn">Anexar arquivos<input type="file" id="sim_arq" accept=".pdf,image/png,image/jpeg,image/webp" multiple hidden></label>
       <button type="button" class="btn pri" data-sim="ler" ${!s.arqs.length || s.lendo ? 'disabled' : ''}>${s.lendo ? 'Lendo os documentos…' : 'Ler documentos com IA'}</button>
@@ -2493,9 +2509,15 @@ function simInner(modal){ const s = S.sim; const C = SIM_CAMPOS[s.conv]; const c
   <div class="panel"><header><h2>2. Dados do cliente</h2>${(s.dados.documentos||[]).length ? `<span class="muted" style="font-size:12px">Lido de: ${h(s.dados.documentos.join(', '))}</span>` : ''}</header><div class="body">
     <div class="simgrid">${C.map(([k, r, t]) => `<label class="f">${r}<input id="simf_${k}" data-simf="${k}" ${t==='date' ? 'type="date"' : t ? 'type="text" inputmode="decimal"' : 'type="text"'} value="${h(simFmt(s.dados[k], t))}"></label>`).join('')}</div>
     <h3 style="margin:16px 0 6px;font-size:14px">Contratos e cartões ativos</h3>
-    <div class="tablewrap"><table class="simct"><thead><tr>${SIM_CCOLS.map(([, r, t]) => `<th class="${t?'r':''}">${r}</th>`).join('')}<th aria-label="Remover"></th></tr></thead><tbody>
-      ${s.contratos.map((c, i) => `<tr>${SIM_CCOLS.map(([k, , t]) => `<td>${k==='tipo' ? `<select id="simc_${i}_${k}" data-simc="${i}.${k}" aria-label="Tipo">${[['emprestimo','Empréstimo'],['rmc','RMC'],['rcc','RCC']].map(([v, r]) => `<option value="${v}"${(c.tipo||'emprestimo')===v?' selected':''}>${r}</option>`).join('')}</select>` : `<input id="simc_${i}_${k}" data-simc="${i}.${k}" type="text" ${t ? 'inputmode="decimal" class="r"' : ''} value="${h(simFmt(c[k], t))}" aria-label="${h(k)}">`}</td>`).join('')}<td><button type="button" class="iconbtn" data-sim="ct-rm" data-i="${i}" aria-label="Remover contrato">✕</button></td></tr>`).join('')
-        || `<tr><td colspan="${SIM_CCOLS.length+1}" class="empty">Nenhum contrato. Adicione se o cliente tiver empréstimos para portar.</td></tr>`}
+    <div class="tablewrap"><table class="simct"><thead><tr><th>Tipo</th><th>Banco / nº do contrato</th><th class="r">Parcela</th><th class="r" title="parcelas em aberto / prazo total">Prazo aberto/total</th><th class="r">Taxa % a.m.</th><th class="r">Saldo devedor</th><th aria-label="Remover"></th></tr></thead><tbody>
+      ${s.contratos.map((c, i) => `<tr><td><select id="simc_${i}_tipo" data-simc="${i}.tipo" aria-label="Tipo">${[['emprestimo','Empréstimo'],['rmc','RMC'],['rcc','RCC']].map(([v, r]) => `<option value="${v}"${(c.tipo||'emprestimo')===v?' selected':''}>${r}</option>`).join('')}</select></td>
+        <td><input id="simc_${i}_banco" data-simc="${i}.banco" type="text" value="${h(c.banco||'')}" aria-label="Banco"><input id="simc_${i}_contrato" data-simc="${i}.contrato" type="text" class="simsub" value="${h(c.contrato||'')}" placeholder="nº do contrato" aria-label="Número do contrato"></td>
+        <td><input id="simc_${i}_parcela" data-simc="${i}.parcela" type="text" inputmode="decimal" class="r" value="${h(simFmt(c.parcela, '$'))}" aria-label="Parcela"></td>
+        <td><input id="simc_${i}_prazo" data-simc="${i}.prazo" type="text" inputmode="numeric" class="r" value="${simRest(c) || simNum(c.prazo_total) ? `${simRest(c)}/${simNum(c.prazo_total) || ''}` : ''}" placeholder="84/120" aria-label="Prazo em aberto / prazo total"></td>
+        <td>${(c.tipo||'emprestimo')==='emprestimo' ? `<input id="simc_${i}_taxa_mensal" data-simc="${i}.taxa_mensal" type="text" inputmode="decimal" class="r" value="${h(simFmt(c.taxa_mensal, 'p'))}" aria-label="Taxa ao mês">${c.taxaOrigem ? `<small class="simsub muted" data-simtx="${i}">${c.taxaOrigem==='calculada' ? 'calculada pelo extrato' : 'padrão 1,50%'}</small>` : ''}` : '<span class="muted">—</span>'}</td>
+        <td class="r num" data-simsaldo="${i}">${(c.tipo||'emprestimo')==='emprestimo' && simSaldo(c) ? money(simSaldo(c)) : '—'}</td>
+        <td><button type="button" class="iconbtn" data-sim="ct-rm" data-i="${i}" aria-label="Remover contrato">✕</button></td></tr>`).join('')
+        || `<tr><td colspan="7" class="empty">Nenhum contrato. Adicione se o cliente tiver empréstimos para portar.</td></tr>`}
     </tbody></table></div>
     <button type="button" class="btn sm" data-sim="ct-add" style="margin-top:8px">+ Contrato</button></div></div>
   <div class="panel"><header><h2>3. Opções calculadas</h2><span class="muted" style="font-size:12px">com as tabelas cadastradas</span></header><div class="body" data-simres="1">${simResHtml()}</div></div>
@@ -2509,14 +2531,39 @@ function simResHtml(){ const r = simCalcular(); const s = S.sim;
   const tb = (cab, linhas) => `<div class="tablewrap"><table><thead><tr>${cab.map(([c, rr]) => `<th class="${rr?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${linhas}</tbody></table></div>`;
   const semTab = p => `<p class="muted" style="font-size:13px">Nenhuma tabela de ${p} cadastrada para ${s.conv}. ${simPodeTaxas() ? 'Cadastre em “Tabelas e coeficientes”.' : 'Peça ao gestor para cadastrar.'}</p>`;
   const ts = simTaxas().filter(t => t.conv===s.conv);
-  return `<div class="simkpis"><div><span>Idade</span><b>${r.idade!=null ? r.idade + ' anos' : '—'}</b></div><div><span>Margem livre</span><b>${money(r.margemLivre)}</b>${r.margemEstimada ? '<small class="chip warn">estimada pelo contracheque</small>' : ''}</div><div><span>Parcela usada</span><b>${money(r.parcelaUsada)}</b><small class="muted">com margem de segurança</small></div></div>
+  const mg = r.margens, est = x => x.est ? '<small class="chip warn">calculada</small>' : '';
+  const ck = o => `<td class="c"><input type="checkbox" data-simsel="${h(o.k)}" ${s.sel[o.k]?'checked':''} aria-label="Ofertar ao cliente"></td>`;
+  const mt = o => `<td class="r num">${o.meta ? String(o.meta).replace('.',',') + '%' : '—'}</td>`;
+  return `<div class="simkpis"><div><span>Idade</span><b>${r.idade!=null ? r.idade + ' anos' : '—'}</b></div><div><span>${s.conv==='SIAPE' ? 'Líquido do compulsório' : 'Base de cálculo'}</span><b>${mg.base ? money(mg.base) : '—'}</b></div>
+    <div><span>Margem líquida (35%)</span><b>${money(mg.emp.v)}</b>${est(mg.emp)}</div><div><span>${s.conv==='SIAPE' ? 'Cartão benefício líquido' : 'RCC líquido'}</span><b>${money(mg.rcc.v)}</b>${est(mg.rcc)}</div><div><span>RMC líquido</span><b>${money(mg.rmc.v)}</b>${est(mg.rmc)}</div>
+    <div><span>Parcela usada</span><b>${money(r.parcelaUsada)}</b><small class="muted">com margem de segurança</small></div></div>
+  <p class="muted" style="font-size:12.5px;margin:6px 0 0">Marque na primeira coluna as ofertas que quer apresentar; o resumo para o cliente aparece no fim. Meta = multiplicador da tabela.</p>
   <h3>Contrato novo</h3>${!ts.some(t => t.prod==='Novo') ? semTab('contrato novo') : !r.parcelaUsada ? '<p class="muted" style="font-size:13px">Sem margem livre informada.</p>' :
-    tb([['Banco'],['Tabela'],['Prazo',1],['Coeficiente',1],['Parcela',1],['Valor liberado',1]], r.novo.map(o => `<tr class="${o.idadeOk?'':'cinza'}"><td><b>${h(o.banco)}</b>${okTag(o)}</td><td>${h(o.tabela)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td><td class="r num">${money(o.parcela)}</td><td class="r num"><b>${money(o.liberado)}</b></td></tr>`).join(''))}
-  ${r.cartoes.length ? `<h3>Cartões (saque)</h3>` + tb([['Margem'],['Banco'],['Prazo',1],['Coeficiente',1],['Parcela',1],['Saque estimado',1]], r.cartoes.map(o => `<tr class="${o.idadeOk?'':'cinza'}"><td>${h(o.margem)}</td><td><b>${h(o.banco)}</b> <small class="muted">${h(o.tabela)}</small>${okTag(o)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td><td class="r num">${money(o.parcela)}</td><td class="r num"><b>${money(o.liberado)}</b></td></tr>`).join('')) : ''}
+    tb([['Ofertar'],['Banco'],['Tabela'],['Prazo',1],['Coeficiente',1],['Meta',1],['Parcela',1],['Valor liberado',1]], r.novo.map(o => `<tr class="${o.idadeOk?'':'cinza'}">${ck(o)}<td><b>${h(o.banco)}</b>${okTag(o)}</td><td>${h(o.tabela)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td>${mt(o)}<td class="r num">${money(o.parcela)}</td><td class="r num"><b>${money(o.liberado)}</b></td></tr>`).join(''))}
+  ${r.cartoes.length ? `<h3>Cartões (saque)</h3>` + tb([['Ofertar'],['Margem'],['Banco'],['Prazo',1],['Coeficiente',1],['Meta',1],['Parcela',1],['Saque estimado',1]], r.cartoes.map(o => `<tr class="${o.idadeOk?'':'cinza'}">${ck(o)}<td>${h(o.margem)}</td><td><b>${h(o.banco)}</b> <small class="muted">${h(o.tabela)}</small>${okTag(o)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td>${mt(o)}<td class="r num">${money(o.parcela)}</td><td class="r num"><b>${money(o.liberado)}</b></td></tr>`).join('')) : ''}
   <h3>Portabilidade com refin (mantendo a parcela)</h3>${!r.portabilidade.length ? '<p class="muted" style="font-size:13px">Sem contratos de empréstimo informados.</p>' : !ts.some(t => t.prod==='Portabilidade') ? semTab('portabilidade') :
-    r.portabilidade.map(p => `<div class="simport"><b>${h(p.banco)}</b> · parcela ${money(p.parcela)} · ${p.pagas ? p.pagas + ' pagas · ' : ''}${p.restantes ? p.restantes + ' restantes · ' : ''}${p.saldo ? `saldo ${p.saldoEst ? 'estimado ' : ''}${money(p.saldo)}` : '<span class="chip warn">informe o saldo devedor ou a taxa para calcular</span>'}
-      ${p.ops.length ? tb([['Banco'],['Prazo',1],['Coeficiente',1],['Nova parcela',1],['Economia/mês',1],['Troco (mesma parcela)',1]], p.ops.map(o => `<tr class="${o.idadeOk?'':'cinza'}"><td><b>${h(o.banco)}</b> <small class="muted">${h(o.tabela)}</small>${okTag(o)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td><td class="r num">${money(o.novaParcela)}</td><td class="r num">${money(o.economia)}</td><td class="r num"><b class="${o.troco>0?'':'neg'}">${money(o.troco)}</b></td></tr>`).join('')) : ''}</div>`).join('')}
-  <p class="muted" style="font-size:12px;margin:10px 0 0">Valores estimados pela tabela Price/coeficiente. O valor final sai na digitação no sistema do banco.</p>`; }
+    r.portabilidade.map(p => `<div class="simport"><div><b>${h(p.banco)}</b>${p.contrato ? `<br><small class="muted">Contrato ${h(p.contrato)}</small>` : ''}</div><div>parcela ${money(p.parcela)} · prazo ${p.restantes || '?'}/${p.total || '?'} · taxa ${String(p.taxa).replace('.',',')}% a.m. · ${p.saldo ? `saldo devedor ${money(p.saldo)}` : '<span class="chip warn">informe o prazo em aberto para calcular o saldo</span>'}</div>
+      ${p.ops.length ? tb([['Ofertar'],['Banco'],['Prazo',1],['Coeficiente',1],['Meta',1],['Nova parcela',1],['Economia/mês',1],['Troco (mesma parcela)',1]], p.ops.map(o => `<tr class="${o.idadeOk?'':'cinza'}">${ck(o)}<td><b>${h(o.banco)}</b> <small class="muted">${h(o.tabela)}</small>${okTag(o)}</td><td class="r num">${o.prazo}x</td><td class="r num">${String(+o.coef.toFixed(6)).replace('.',',')}</td>${mt(o)}<td class="r num">${money(o.novaParcela)}</td><td class="r num">${money(o.economia)}</td><td class="r num"><b class="${o.troco>0?'':'neg'}">${money(o.troco)}</b></td></tr>`).join('')) : ''}</div>`).join('')}
+  <p class="muted" style="font-size:12px;margin:10px 0 0">Valores estimados pela tabela Price/coeficiente. O valor final sai na digitação no sistema do banco.</p>
+  ${simResumoHtml(r)}`; }
+function simSelecionadas(r){ const s = S.sim, out = [];
+  r.novo.forEach(o => { if(s.sel[o.k]) out.push({tipo:'novo', o}); });
+  r.cartoes.forEach(o => { if(s.sel[o.k]) out.push({tipo:'cartao', o}); });
+  r.portabilidade.forEach(p => p.ops.forEach(o => { if(s.sel[o.k]) out.push({tipo:'port', o, p}); }));
+  return out; }
+function simResumoTexto(r){ const sel = simSelecionadas(r); if(!sel.length) return ''; const nome = ((S.sim.dados.nome || (S.sim.ctx||{}).nome || '').trim().split(/\s+/)[0] || '');
+  const nm = nome ? nome.charAt(0).toUpperCase() + nome.slice(1).toLowerCase() : '';
+  const l = sel.map((x, n) => { const o = x.o;
+    if(x.tipo==='novo') return `${n+1}) Empréstimo novo: você recebe ${money(o.liberado)} em ${o.prazo}x de ${money(o.parcela)}.`;
+    if(x.tipo==='cartao') return `${n+1}) ${x.o.margem==='Cartão RCC' ? 'Cartão benefício' : 'Cartão consignado (RMC)'}: saque de ${money(o.liberado)} com parcela de ${money(o.parcela)}.`;
+    return `${n+1}) Portabilidade do contrato ${x.p.contrato || 'do ' + x.p.banco}: mantendo a parcela de ${money(x.p.parcela)}, você recebe ${money(o.troco)} de troco, em ${o.prazo}x.`; });
+  const tot = sel.reduce((a, x) => a + (x.tipo==='port' ? Math.max(0, x.o.troco) : x.o.liberado), 0);
+  return `Olá${nm ? ', ' + nm : ''}! Separei estas opções para você:\n\n${l.join('\n')}${sel.length > 1 ? `\n\nSomando tudo, são ${money(tot)} na sua conta.` : ''}\n\nOs valores são estimados e confirmados pelo banco na digitação. Posso seguir com qual?`; }
+function simResumoHtml(r){ const s = S.sim; const n = simSelecionadas(r).length;
+  if(!n){ s.resumo = null; return `<h3>Resumo para o cliente</h3><p class="muted" style="font-size:13px">Marque as ofertas acima para montar o resumo.</p>`; }
+  const t = s.resumoEditado ? s.resumo : (s.resumo = simResumoTexto(r));
+  return `<h3>Resumo para o cliente (${n} ${plural(n,'oferta','ofertas')})</h3><textarea data-simresumo="1" rows="8" style="width:100%">${h(t)}</textarea>
+    <div class="actions" style="justify-content:flex-start;margin-top:8px"><button type="button" class="btn" data-sim="resumo-copiar">Copiar resumo</button>${s.ctx && s.ctx.enviar ? '<button type="button" class="btn pri" data-sim="resumo-enviar">Enviar na conversa</button>' : ''}${s.resumoEditado ? '<button type="button" class="btn" data-sim="resumo-refazer">Refazer o texto</button>' : ''}</div>`; }
 function simAnaliseHtml(){ const a = S.sim.analise || {}; const cls = {bloqueio:'bad', atencao:'warn', ok:'ok'};
   return `<div class="simanalise">
     ${(a.alertas||[]).length ? `<ul class="simalertas">${a.alertas.map(x => `<li class="${cls[x.nivel]||'warn'}"><span class="chip ${cls[x.nivel]||'warn'}">${x.nivel==='bloqueio' ? 'Impede' : x.nivel==='ok' ? 'OK' : 'Atenção'}</span> ${h(x.texto)}${x.fonte ? ` <small class="muted">(${h(x.fonte)})</small>` : ''}</li>`).join('')}</ul>` : ''}
@@ -2557,14 +2604,15 @@ async function simBaseEnviar(files){ const s = S.sim; files = [...files]; if(!fi
 function simTaxasHtml(){ const s = S.sim; const ed = simPodeTaxas(); if(!s.taxasEd) s.taxasEd = clone(simTaxas()); const l = s.taxasEd;
   return `<div class="panel"><header><h2>Tabelas e coeficientes do simulador</h2><span class="muted" style="font-size:12px">${Array.isArray((S.cadDoc||{}).simTaxas) ? 'cadastradas pela empresa' : 'sugestão inicial tirada dos informativos Wisecred: confira e salve'}</span></header><div class="body">
     <p class="muted" style="font-size:13px;margin:0 0 8px">Coeficiente = parcela para cada R$ 1,00 liberado (tem prioridade sobre a taxa). Idade mín./máx. em anos, vazio = sem limite.</p>
-    <div class="tablewrap"><table class="simct"><thead><tr><th>Convênio</th><th>Produto</th><th>Banco</th><th>Tabela</th><th class="r">Prazo</th><th class="r">Coeficiente</th><th class="r">Taxa % a.m.</th><th class="r">Idade mín.</th><th class="r">Idade máx.</th><th>Fonte</th><th>Ativa</th>${ed ? '<th aria-label="Remover"></th>' : ''}</tr></thead><tbody>
-    ${l.map((t, i) => `<tr>${[['conv','sel'],['prod','sel'],['banco'],['tabela'],['prazo','n'],['coef','n'],['taxa','n'],['idadeMin','n'],['idadeMax','n'],['fonte']].map(([k, ty]) => `<td>${ty==='sel' ? `<select data-simt="${i}.${k}" ${ed?'':'disabled'} aria-label="${k}">${(k==='conv' ? ['INSS','SIAPE'] : SIM_PROD[t.conv]||SIM_PROD.SIAPE).map(v => `<option${t[k]===v?' selected':''}>${v}</option>`).join('')}</select>` : `<input type="text" data-simt="${i}.${k}" value="${h(t[k] ?? '')}" ${ty ? 'inputmode="decimal" class="r" style="width:84px"' : ''} ${ed?'':'readonly'} aria-label="${k}">`}</td>`).join('')}
+    <div class="tablewrap"><table class="simct"><thead><tr><th>Convênio</th><th>Produto</th><th>Banco</th><th>Tabela</th><th class="r">Prazo</th><th class="r">Coeficiente</th><th class="r">Taxa % a.m.</th><th class="r">Meta %</th><th class="r">Idade mín.</th><th class="r">Idade máx.</th><th>Fonte</th><th>Ativa</th>${ed ? '<th aria-label="Remover"></th>' : ''}</tr></thead><tbody>
+    ${l.map((t, i) => `<tr>${[['conv','sel'],['prod','sel'],['banco'],['tabela'],['prazo','n'],['coef','n'],['taxa','n'],['meta','n'],['idadeMin','n'],['idadeMax','n'],['fonte']].map(([k, ty]) => `<td>${ty==='sel' ? `<select data-simt="${i}.${k}" ${ed?'':'disabled'} aria-label="${k}">${(k==='conv' ? ['INSS','SIAPE'] : SIM_PROD[t.conv]||SIM_PROD.SIAPE).map(v => `<option${t[k]===v?' selected':''}>${v}</option>`).join('')}</select>` : `<input type="text" data-simt="${i}.${k}" value="${h(t[k] ?? '')}" ${ty ? 'inputmode="decimal" class="r" style="width:84px"' : ''} ${ed?'':'readonly'} aria-label="${k}">`}</td>`).join('')}
       <td><input type="checkbox" data-simt="${i}.ativo" ${t.ativo!==false?'checked':''} ${ed?'':'disabled'} aria-label="Ativa"></td>${ed ? `<td><button type="button" class="iconbtn" data-sim="tx-rm" data-i="${i}" aria-label="Remover">✕</button></td>` : ''}</tr>`).join('')}
     </tbody></table></div>
     ${ed ? `<div class="actions" style="justify-content:flex-start;margin-top:8px"><button type="button" class="btn sm" data-sim="tx-add">+ Tabela</button><button type="button" class="btn sm pri" data-sim="tx-salvar">Salvar tabelas</button><button type="button" class="btn sm" data-sim="taxas">Fechar</button></div>` : ''}</div></div>`; }
 function simRedesenhar(){ document.querySelectorAll('.simwrap').forEach(w => { const ae = document.activeElement; const foco = ae && ae.id && w.contains(ae) ? {id:ae.id, s:ae.selectionStart, e:ae.selectionEnd} : null;
   w.innerHTML = simInner(w.classList.contains('modal')); if(foco){ const x = w.querySelector('#' + foco.id); if(x){ x.focus(); try { x.setSelectionRange(foco.s, foco.e); } catch(e){} } } }); }
-const simAtualizarRes = () => document.querySelectorAll('.simwrap [data-simres]').forEach(r => { r.innerHTML = simResHtml(); });
+const simAtualizarRes = () => { document.querySelectorAll('.simwrap [data-simres]').forEach(r => { r.innerHTML = simResHtml(); });
+  document.querySelectorAll('.simwrap [data-simsaldo]').forEach(e => { const c = S.sim.contratos[+e.dataset.simsaldo]; const v = c && (c.tipo||'emprestimo')==='emprestimo' ? simSaldo(c) : 0; e.textContent = v ? money(v) : '—'; }); };
 const simLerArquivo = f => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, '')); r.onerror = erro; r.readAsDataURL(f); });
 async function simAddArquivos(files){ for(const f of [...files]){ if(S.sim.arqs.length >= 6){ toast('No máximo 6 arquivos por simulação.', true); break; }
     const tipo = f.type || (/\.pdf$/i.test(f.name||'') ? 'application/pdf' : ''); if(!/^(application\/pdf|image\/(png|jpe?g|webp))$/.test(tipo)){ toast(`${f.name||'Arquivo'}: use PDF, JPG ou PNG.`, true); continue; }
@@ -2580,16 +2628,17 @@ async function simChamar(corpo){ if(!sb){ throw new Error('O simulador com IA fu
   if(error){ let m = error.message; try { const j = await error.context.json(); if(j && j.erro) m = j.erro; } catch(e){} throw new Error(m); }
   if(data && data.erro) throw new Error(data.erro); return data; }
 async function simLer(){ const s = S.sim; if(!s.arqs.length) return; s.lendo = true; simRedesenhar();
-  try { const r = await simChamar({acao:'ler', ia:simIA(), convenio:s.conv, arquivos:s.arqs.map(a => ({nome:a.nome, tipo:a.tipo, base64:a.base64}))});
-    simAplicarDados(r.dados || {}); s.analise = null; toast('Documentos lidos. Confira os dados antes de mandar ao cliente.'); }
+  try { const r = await simChamar({acao:'ler', ia:simIA(), convenio:'auto', arquivos:s.arqs.map(a => ({nome:a.nome, tipo:a.tipo, base64:a.base64}))});
+    const cv = String((r.dados||{}).convenio||'').toUpperCase(); const mudou = (cv==='INSS' || cv==='SIAPE') && cv!==s.conv; if(cv==='INSS' || cv==='SIAPE') s.conv = cv;
+    simAplicarDados(r.dados || {}); simCompletarTaxas(); s.sel = {}; s.resumoEditado = false; s.analise = null; toast((mudou ? `Reconhecido como ${cv}. ` : '') + 'Documentos lidos. Confira os dados antes de mandar ao cliente.'); }
   catch(e){ toast('Não consegui ler: ' + e.message, true); }
   s.lendo = false; simRedesenhar(); }
 async function simAnalisar(){ const s = S.sim; s.analisando = true; simRedesenhar();
   try { const dados = Object.assign({}, s.dados, {contratos:s.contratos, idade:simIdade()}); const res = simCalcular();
-    const enx = o => ({banco:o.banco, tabela:o.tabela, prazo:o.prazo, coeficiente:+o.coef.toFixed(6), parcela:+(o.parcela||0).toFixed(2), valor_liberado:+(o.liberado||0).toFixed(2), idade_dentro_da_tabela:o.idadeOk});
+    const enx = o => ({banco:o.banco, tabela:o.tabela, prazo:o.prazo, meta_pct:o.meta||null, ofertar:!!s.sel[o.k], coeficiente:+o.coef.toFixed(6), parcela:+(o.parcela||0).toFixed(2), valor_liberado:+(o.liberado||0).toFixed(2), idade_dentro_da_tabela:o.idadeOk});
     const resultados = {margem_livre:+res.margemLivre.toFixed(2), margem_estimada:res.margemEstimada, parcela_usada:res.parcelaUsada, contrato_novo:res.novo.map(enx), cartoes:res.cartoes.map(o => Object.assign(enx(o), {margem:o.margem})),
-      portabilidade:res.portabilidade.map(p => ({contrato_banco:p.banco, parcela:p.parcela, parcelas_pagas:p.pagas, restantes:p.restantes, saldo:+(p.saldo||0).toFixed(2), saldo_estimado:p.saldoEst,
-        opcoes:p.ops.map(o => ({banco:o.banco, tabela:o.tabela, prazo:o.prazo, coeficiente:+o.coef.toFixed(6), nova_parcela:+o.novaParcela.toFixed(2), economia_mes:+o.economia.toFixed(2), troco:+o.troco.toFixed(2), idade_dentro_da_tabela:o.idadeOk}))}))};
+      portabilidade:res.portabilidade.map(p => ({contrato_banco:p.banco, contrato:p.contrato, taxa_mensal:p.taxa, prazo_total:p.total, parcela:p.parcela, parcelas_pagas:p.pagas, restantes:p.restantes, saldo:+(p.saldo||0).toFixed(2), saldo_estimado:p.saldoEst,
+        opcoes:p.ops.map(o => ({banco:o.banco, tabela:o.tabela, prazo:o.prazo, meta_pct:o.meta||null, ofertar:!!s.sel[o.k], coeficiente:+o.coef.toFixed(6), nova_parcela:+o.novaParcela.toFixed(2), economia_mes:+o.economia.toFixed(2), troco:+o.troco.toFixed(2), idade_dentro_da_tabela:o.idadeOk}))}))};
     const r = await simChamar({acao:'analisar', ia:simIA(), convenio:s.conv, dados, resultados, objetivo:s.objetivo});
     s.analise = r.analise || {}; s.base = r.base || ''; }
   catch(e){ toast('Não consegui conferir: ' + e.message, true); }
@@ -2603,16 +2652,20 @@ window.abrirSimuladorConsignado = async function(o){ o = o || {}; const s = S.si
   abrirDrawer({tipo:'simcons'}, 'Simulador INSS e SIAPE', simHtml(true));
   if(o.arquivos && o.arquivos.length) await simAddArquivos(o.arquivos); };
 document.addEventListener('click', async ev => { const el = ev.target.closest && ev.target.closest('[data-sim]'); if(!el) return; const s = S.sim, a = el.dataset.sim, i = +el.dataset.i;
-  if(a==='conv'){ if(s.conv!==el.dataset.v){ s.conv = el.dataset.v; s.analise = null; } }
+  if(a==='conv'){ if(s.conv!==el.dataset.v){ s.conv = el.dataset.v; s.analise = null; s.sel = {}; } }
   else if(a==='taxas'){ s.edTaxas = !s.edTaxas; s.taxasEd = null; }
   else if(a==='cfg'){ s.edCfg = !s.edCfg; if(s.edCfg && !s.baseInfo){ simRedesenhar(); return simBaseStatus(); } }
   else if(a==='limpar'){ const ctx = s.ctx; S.sim = simNovo(s.conv); S.sim.ctx = ctx; }
   else if(a==='arq-rm') s.arqs.splice(i, 1);
   else if(a==='ler') return simLer();
   else if(a==='analisar') return simAnalisar();
-  else if(a==='ct-add') s.contratos.push({tipo:'emprestimo'});
+  else if(a==='ct-add') s.contratos.push({tipo:'emprestimo', taxa_mensal:SIM_TAXA_PADRAO, taxaOrigem:'padrão'});
+  else if(a==='resumo-refazer'){ s.resumoEditado = false; }
+  else if(a==='resumo-copiar' || a==='resumo-enviar'){ const t = ((el.closest('.simwrap').querySelector('textarea[data-simresumo]')||{}).value || '').trim(); if(!t) return;
+    if(a==='resumo-copiar'){ try { await navigator.clipboard.writeText(t); toast('Resumo copiado.'); } catch(e){ toast('Não consegui copiar. Selecione o texto e copie.', true); } return; }
+    if(!s.ctx.enviar) return; el.disabled = true; try { const ok = await s.ctx.enviar(t); if(ok===false) throw new Error('a conversa recusou o envio'); toast('Resumo enviado na conversa.'); } catch(e){ toast('Não consegui enviar: ' + (e.message||e), true); el.disabled = false; } return; }
   else if(a==='ct-rm') s.contratos.splice(i, 1);
-  else if(a==='tx-add') s.taxasEd.push({id:'t'+Date.now().toString(36), conv:s.conv, prod:'Novo', banco:'', tabela:'', prazo:'', coef:'', taxa:'', idadeMin:'', idadeMax:'', fonte:''});
+  else if(a==='tx-add') s.taxasEd.push({id:'t'+Date.now().toString(36), conv:s.conv, prod:'Novo', banco:'', tabela:'', prazo:'', coef:'', taxa:'', meta:'', idadeMin:'', idadeMax:'', fonte:''});
   else if(a==='tx-rm') s.taxasEd.splice(i, 1);
   else if(a==='tx-salvar'){ if(!simPodeTaxas()) return; const l = s.taxasEd.filter(t => t.banco && simCoef(t)); const ruins = s.taxasEd.length - l.length;
     await salvarCad(Object.assign(clone(cad()), {simTaxas:l})); S.cadDoc = Object.assign({}, S.cadDoc, {simTaxas:l}); s.taxasEd = null; s.edTaxas = false;
@@ -2625,10 +2678,14 @@ document.addEventListener('change', async ev => { const t = ev.target; if(t.id==
   if(t.id==='sim_plugin' || t.id==='sim_plugin_pasta'){ const f = [...t.files]; t.value = ''; return simBaseEnviar(f); }
   if(t.dataset && t.dataset.simia!==undefined){ if(!souMaster()) return; const simIA = {modelo:t.value}; await salvarCad(Object.assign(clone(cad()), {simIA})); S.cadDoc = Object.assign({}, S.cadDoc, {simIA}); toast('IA do simulador: ' + (SIM_IAS.find(x => x[0]===t.value)||[,''])[1].split(' (')[0] + '.'); return; }
   if(t.dataset && t.dataset.simt){ const [i, k] = t.dataset.simt.split('.'); S.sim.taxasEd[+i][k] = t.type==='checkbox' ? t.checked : t.value; if(k==='conv' || k==='ativo') simRedesenhar(); }
-  else if(t.dataset && t.dataset.simc && t.tagName==='SELECT'){ const [i, k] = t.dataset.simc.split('.'); S.sim.contratos[+i][k] = t.value; simAtualizarRes(); } });
+  else if(t.dataset && t.dataset.simc && t.tagName==='SELECT'){ const [i, k] = t.dataset.simc.split('.'); S.sim.contratos[+i][k] = t.value; if(k==='tipo'){ simCompletarTaxas(); simRedesenhar(); } else simAtualizarRes(); }
+  else if(t.dataset && t.dataset.simsel){ S.sim.sel[t.dataset.simsel] = t.checked; S.sim.resumoEditado = false; simAtualizarRes(); } });
 document.addEventListener('input', ev => { const t = ev.target; if(!t.dataset) return; const s = S.sim;
   if(t.dataset.simf){ s.dados[t.dataset.simf] = t.value; if(t.dataset.simf==='nascimento'){ const x = idade(t.value); if(x!=null){ s.dados.idade = x; document.querySelectorAll('[data-simf=idade]').forEach(e => { if(e!==t) e.value = x; }); } } }
-  else if(t.dataset.simc){ const [i, k] = t.dataset.simc.split('.'); s.contratos[+i][k] = t.value; }
+  else if(t.dataset.simc){ const [i, k] = t.dataset.simc.split('.'); const c = s.contratos[+i];
+    if(k==='prazo'){ const m = /^\s*(\d*)\s*(?:\/\s*(\d*))?\s*$/.exec(t.value) || []; c.parcelas_restantes = m[1] ? +m[1] : ''; if(m[2]!==undefined) c.prazo_total = m[2] ? +m[2] : ''; c.parcelas_pagas = c.prazo_total && c.parcelas_restantes!=='' ? Math.max(0, c.prazo_total - c.parcelas_restantes) : ''; }
+    else { c[k] = t.value; if(k==='taxa_mensal'){ c.taxaOrigem = ''; document.querySelectorAll(`[data-simtx="${i}"]`).forEach(e => e.remove()); } } }
+  else if(t.dataset.simresumo){ s.resumo = t.value; s.resumoEditado = true; return; }
   else if(t.dataset.simo){ s.objetivo = t.value; return; }
   else if(t.dataset.simm){ if(s.analise) s.analise.mensagem_cliente = t.value; return; }
   else if(t.dataset.simt){ const [i, k] = t.dataset.simt.split('.'); s.taxasEd[+i][k] = t.value; return; }

@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
     }
     const ia = escolherIA(b.ia);
     if (!ia) return resp({ erro: "A IA ainda não foi ligada: falta o segredo ANTHROPIC_API_KEY (Claude) ou OPENAI_API_KEY no Supabase." }, 400);
-    if (b.acao === "ler") return await ler(ia, convenio, b.arquivos);
+    if (b.acao === "ler") return await ler(ia, b.convenio === "INSS" || b.convenio === "SIAPE" ? b.convenio : "auto", b.arquivos);
     if (b.acao === "analisar") return await analisar(ia, convenio, b);
     return resp({ erro: "Ação inválida." }, 400);
   } catch (e) {
@@ -92,12 +92,14 @@ Deno.serve(async (req) => {
 });
 
 const CAMPOS = `{
+  "convenio": "INSS ou SIAPE, conforme o documento (HISCON/Meu INSS/benefício = INSS; SouGov/SIAPE/contracheque de servidor federal/matrícula SIAPE = SIAPE)",
   "documentos": ["tipo de cada documento lido, ex.: 'Extrato de empréstimos (HISCON)', 'Extrato de consignações SouGov', 'Contracheque'"],
   "nome": "", "cpf": "", "nascimento": "AAAA-MM-DD ou vazio", "idade": null,
   "beneficio": "INSS: número do benefício (NB)", "especie": "INSS: código e nome da espécie, ex.: '41 - Aposentadoria por idade'",
   "situacao_beneficio": "INSS: ex.: 'Ativo', 'Bloqueado para empréstimo'", "uf": "", "banco_pagamento": "banco/agência onde recebe",
   "matricula": "SIAPE", "orgao": "SIAPE: órgão", "upag": "SIAPE: UPAG", "situacao_funcional": "SIAPE: ativo, aposentado, pensionista…",
-  "renda_bruta": null, "renda_liquida": null, "base_calculo_margem": null,
+  "renda_bruta": null, "renda_liquida": null,
+  "base_calculo_margem": "INSS: base de cálculo da margem. SIAPE: líquido do compulsório (rendimentos menos descontos obrigatórios: IR, PSS/previdência, pensão alimentícia…), que é a base das margens",
   "margem_emprestimo": null, "margem_rmc": null, "margem_rcc": null,
   "margem_emprestimo_usada": null,
   "contratos": [{ "tipo": "emprestimo | rmc | rcc", "banco": "", "contrato": "", "parcela": null, "prazo_total": null,
@@ -169,12 +171,14 @@ async function ler(ia: IA, convenio: string, arquivos: any) {
     else if (/^image\/(png|jpeg|jpg|webp|gif)$/.test(tipo)) anexos.push({ tipo: "imagem", mime: tipo, nome: String(a.nome || "imagem"), b64 });
     else return resp({ erro: `Formato não aceito: ${a?.nome || tipo}. Use PDF, JPG ou PNG.` }, 400);
   }
-  const texto = `Leia os documentos de um cliente de crédito consignado ${convenio === "INSS" ? "do INSS (aposentado/pensionista)" : "SIAPE (servidor público federal)"}
+  const texto = `Leia os documentos de um cliente de crédito consignado ${convenio === "INSS" ? "do INSS (aposentado/pensionista)" : convenio === "SIAPE" ? "SIAPE (servidor público federal)" : "do INSS (aposentado/pensionista) ou SIAPE (servidor público federal): identifique qual pelo documento e informe em \"convenio\""}
 e devolva SOMENTE um JSON com estes campos (use null ou "" quando o documento não trouxer o dado; nunca invente):
 ${CAMPOS}
 Regras de leitura:
 - Valores em reais como número (ex.: 1234.56). Taxas em % ao mês como número (ex.: 1.85).
 - Margens: use o valor DISPONÍVEL que o documento mostra (no HISCON/extrato do INSS: "margem consignável disponível" para empréstimo, RMC e RCC; no SouGov: margem disponível de empréstimo 35%, cartão de crédito 5% e cartão benefício 5%). Se só houver contracheque, deixe as margens null e preencha renda_bruta, renda_liquida e base_calculo_margem.
+- "parcela" é o valor MENSAL descontado daquele contrato (coluna "Valor da parcela"/"Parcela"/"Valor" da linha do contrato). Nunca use o valor total do contrato, o valor emprestado, o saldo devedor nem a soma de vários meses. No extrato de consignações do SouGov, cada consignação aparece uma vez com o valor mensal; se o mesmo contrato aparecer em várias competências, use o valor de uma competência só.
+- Em "contrato" coloque o número do contrato/ADE/identificador da consignação, exatamente como aparece.
 - Liste em "contratos" só os descontos de consignado (empréstimos e cartões), cada um uma vez, com os dados que aparecem. Calcule parcelas_restantes = prazo_total - parcelas_pagas quando der.
 - Se houver mais de um documento, junte as informações num só JSON.`;
   const dados = await pedirJSON(ia, "", texto, anexos, "low");
