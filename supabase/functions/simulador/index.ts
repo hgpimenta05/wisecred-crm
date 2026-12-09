@@ -1,6 +1,6 @@
 // Supabase Edge Function: simulador de consignado INSS e SIAPE (Claude ou OpenAI). Chamada pela tela, com o login do usuário.
-//   { acao:'ler', convenio:'INSS'|'SIAPE', arquivos:[{nome, tipo, base64}] }
-//       -> lê extrato de empréstimos / extrato de consignações / contracheque e devolve os dados em JSON
+//   { acao:'ler', convenio:'INSS'|'SIAPE'|'auto', arquivos:[{nome, tipo, base64}] }
+//       -> lê extrato de empréstimos / extrato de consignações / contracheque e devolve os dados em JSON (com o convênio reconhecido)
 //   { acao:'analisar', convenio, dados, resultados, objetivo?, atendente? }
 //       -> confere as regras da base de conhecimento Wisecred e escreve a mensagem para o cliente
 // Os cálculos (valor liberado, parcela, portabilidade) são feitos na tela, com as taxas cadastradas: a IA não inventa taxa.
