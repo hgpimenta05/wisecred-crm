@@ -187,6 +187,11 @@ const esperando = c => c.status !== 'encerrada' && !!c.ultima_entrada_em && (!c.
 const fixada = c => (c.fixada_por||[]).includes(eu());
 const retornosDe = id => WA.retornos.filter(r => r.conversa_id === id);
 const vencido = r => new Date(r.quando).getTime() <= Date.now();
+// Vários números: rótulo curto de cada um (oficial da Meta x número por QR Code)
+const variosNumeros = () => WA.contas.length > 1;
+const rotuloNum = id => { const k = WA.contas.find(x => x.id === id); return !k ? '' : k.tipo === 'qr' ? (k.nome || 'QR Code') : 'Oficial'; };
+const chipNum = id => variosNumeros() ? `<span class="wa-num-l${(WA.contas.find(x => x.id === id)||{}).tipo === 'qr' ? ' qr' : ''}" title="Chegou pelo número ${esc((WA.contas.find(x => x.id === id)||{}).numero_exibicao || '')}">${esc(rotuloNum(id))}</span>` : '';
+const filtroNum = () => variosNumeros() ? `<select class="wa-ftag" data-wa-fconta aria-label="Filtrar por número"><option value="">Todos os números</option>${WA.contas.map(k => `<option value="${k.id}"${k.id===WA.fConta?' selected':''}>${esc(rotuloNum(k.id) + (k.numero_exibicao ? ' · ' + k.numero_exibicao : ''))}</option>`).join('')}</select>` : '';
 function listaFiltrada(funil){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
   return WA.conversas.filter(c => {
@@ -197,6 +202,7 @@ function listaFiltrada(funil){
     // Potenciais: ainda no menu de triagem ou com o robô, sem atendente
     if(WA.filtro === 'potenciais' && (c.atendente || !((c.triagem_em && !c.departamento_id) || c.ia_respostas > 0))) return false;
     if(WA.fDep && c.departamento_id !== WA.fDep) return false;
+    if(WA.fConta && c.conta_id !== WA.fConta) return false;
     if(WA.filtro === 'minhas' && c.atendente !== eu() && !(c.participantes||[]).includes(eu())) return false;
     if(WA.filtro === 'fila' && c.atendente) return false;
     if(WA.filtro === 'naolidas' && !c.nao_lidas) return false;
@@ -231,6 +237,7 @@ window.vConversas = function(){
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
+      ${filtroNum()}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
@@ -257,6 +264,7 @@ function telaFunil(){
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas').map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
+      ${filtroNum()}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
       <select class="wa-ftag" data-wa-ordf aria-label="Ordenar cartões">${ORD_FUNIL.map(([k,t]) => `<option value="${k}"${(WA.ordFunil||'msg')===k?' selected':''}>Ordenar: ${t}</option>`).join('')}</select>
       <small class="wa-nota">Arraste o cartão para mudar de etapa. Clique para abrir a conversa numa janela.</small></div>
@@ -278,7 +286,7 @@ const iniciais = n => String(n||'?').trim().split(/\s+/).filter(Boolean).slice(0
 const dataCurta = iso => iso ? new Date(iso).toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'2-digit'}) : '';
 const cartao = c => `<article class="wa-card" draggable="true" data-card="${c.id}" data-act="wa-card" data-id="${c.id}" tabindex="0">
   ${(c.etiquetas||[]).length ? `<div class="wa-tgs">${c.etiquetas.slice(0,4).map(n => chip(n)).join('')}${c.etiquetas.length > 4 ? `<span class="wa-tg mais">+${c.etiquetas.length-4}</span>` : ''}</div>` : ''}
-  <b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}</b>
+  <b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}</b>${chipNum(c.conta_id)}
   <div class="ctt"><span class="av">${esc(iniciais(nomeConv(c)))}</span><span><small>${c.atendente ? esc(nomeLogin(c.atendente)) : 'Sem atendente'}</small><small>${fone(c.wa_id)}</small></span></div>
   <div class="rod">${c.criado_em ? `<span title="Entrou em ${dataCurta(c.criado_em)}">📅 ${dataCurta(c.criado_em)}</span>` : ''}<span title="Tempo parado nesta etapa">⏱ ${diasNa(c)}</span>${c.valor_estimado ? `<span class="v">${dinheiro(c.valor_estimado)}</span>` : ''}
     <span class="dir">${c.nao_lidas ? `<i title="Mensagens não lidas">${c.nao_lidas}</i>` : ''}${c.qualificacao ? `<span class="q ${c.qualificacao}" title="Qualificação: ${c.qualificacao === 'qualificado' ? 'qualificado' : 'desqualificado'}">${c.qualificacao === 'qualificado' ? '✓' : '✕'}</span>` : `<span class="q" title="Qualificação: aguardando">○</span>`}<span class="ver" title="Ver conversa">💬</span></span></div></article>`;
@@ -295,7 +303,7 @@ function barraFunil(c){
 
 const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
   <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
-  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${depDe(c) || c.origem ? `<small class="wa-dep-l">${depDe(c) ? `<i style="background:${esc(depDe(c).cor)}"></i>${esc(depDe(c).nome)}` : ''}${c.origem ? ' 📣 anúncio' : ''}</small>` : ''}${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
+  <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${chipNum(c.conta_id) ? `<small class="wa-dep-l">${chipNum(c.conta_id)}</small>` : ''}${depDe(c) || c.origem ? `<small class="wa-dep-l">${depDe(c) ? `<i style="background:${esc(depDe(c).cor)}"></i>${esc(depDe(c).nome)}` : ''}${c.origem ? ' 📣 anúncio' : ''}</small>` : ''}${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
   <span class="mt"><small${esperando(c) ? ' class="esp" title="Cliente esperando resposta"' : ''}>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
 
 function telaChat(){
@@ -304,7 +312,7 @@ function telaChat(){
   const props = Object.values(st().propostas || {}).filter(p => c.cliente_id && p.clienteId === c.cliente_id);
   const aberta = janelaAberta(c);
   return `<header class="wa-topo">
-      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}${c.protocolo ? ' · Protocolo ' + esc(c.protocolo) : ''}</small></div>
+      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${variosNumeros() ? ' · pelo número ' + esc(rotuloNum(c.conta_id)) : ''}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}${c.protocolo ? ' · Protocolo ' + esc(c.protocolo) : ''}</small></div>
       <div class="wa-acoes">
         <button class="btn ic${WA.busca[c.id] != null ? ' on' : ''}" data-act="wa-busca" title="Buscar nesta conversa" aria-label="Buscar nesta conversa">🔍</button>
         ${WA.deps.length ? `<select data-wa-dep aria-label="Departamento"><option value="">Sem departamento</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===c.departamento_id?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
@@ -1274,7 +1282,7 @@ window.WA_ACTS = {
     } finally { el.disabled = false; } },
   'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
   'wa-abrir': el => { WA.cad = false; WA.config = false; WA.sug = null; WA.acao = null; abrir(el.dataset.id); },
-  'wa-nova': () => { WA.nova = { conta_id: WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
+  'wa-nova': () => { WA.nova = { conta_id: WA.fConta || WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
   // Chamar da ficha do cliente: WA_ACTS['wa-nova-cliente']({dataset:{cli:id, fone:numero}})
   'wa-nova-cliente': el => { const ex = WA.conversas.find(c => c.cliente_id === el.dataset.cli);
     if(location.hash !== '#conversas') location.hash = '#conversas';
@@ -1936,6 +1944,7 @@ document.addEventListener('change', async ev => { const t = ev.target;
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
   else if(t.matches('[data-wa-ftag]')){ WA.fTag = t.value; redesenha(); }
   else if(t.matches('[data-wa-fdep]')){ WA.fDep = t.value; redesenha(); }
+  else if(t.matches('[data-wa-fconta]')){ WA.fConta = t.value; redesenha(); }
   else if(t.matches('[data-wa-ordf]')){ WA.ordFunil = t.value; redesenha(); }
   else if(t.matches('[data-wa-status]')){ t.dataset.v = t.value; WA_ACTS['wa-meu-status'](t); }
   else if(t.matches('[data-wa-dep]')){ const id = WA.sel, c = WA.conversas.find(x => x.id === id);
@@ -2123,7 +2132,7 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-online{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted,#5a6576)}.wa-online span{display:inline-flex;align-items:center;gap:4px}
 .wa-raio.on{background:var(--accent,#0B7F66);color:var(--accent-ink,#fff)}
 .wa-bolha{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#25d366;color:#fff;font-size:11px;text-align:center}
-.wa-dep-l{display:flex;align-items:center;gap:4px;font-size:11px}.wa-dep-l i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.wa-dep-l{display:flex;align-items:center;gap:4px;font-size:11px}.wa-num-l{display:inline-block;font-size:10px;font-weight:600;padding:0 6px;border-radius:999px;background:#e3f6ef;color:#0b7f66;margin-left:4px;vertical-align:middle}.wa-num-l.qr{background:#fff0e6;color:#b85a12}.wa-dep-l i{width:8px;height:8px;border-radius:2px;display:inline-block}
 .wa-buscabar{display:flex;gap:8px;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line,#dce1e9)}.wa-buscabar input{flex:1}.wa-buscabar small{color:var(--muted,#5a6576);white-space:nowrap}
 .wa-b mark{background:#fde047;color:inherit;border-radius:2px;padding:0 1px}
 .wa-citando{border-left:3px solid var(--accent,#0B7F66)}
