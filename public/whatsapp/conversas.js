@@ -310,7 +310,7 @@ function telaChat(){
         ${WA.temFila ? `<button class="btn ic${fixada(c)?' on':''}" data-act="wa-fixar" title="${fixada(c)?'Desafixar':'Fixar no topo da lista'}" aria-label="${fixada(c)?'Desafixar':'Fixar'}">📌</button>
         <button class="btn ic" data-act="wa-naolida" title="Marca como não lida e fecha a conversa">● Não lida</button>
         <button class="btn ic" data-act="wa-acao" data-v="retorno" title="Agendar retorno" aria-label="Agendar retorno">⏰</button>` : ''}
-        ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button><button class="btn ic" data-act="wa-acao" data-v="cliente" title="Trocar ou desligar o cliente" aria-label="Trocar cliente">🔗</button>`
+        ${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Ficha do cliente</button><button class="btn ic" data-act="wa-acao" data-v="dados" title="Editar nome, CPF, contato e anotações do cliente" aria-label="Editar dados do cliente">✏️ Dados</button><button class="btn ic" data-act="wa-acao" data-v="cliente" title="Trocar ou desligar o cliente" aria-label="Trocar cliente">🔗</button>`
               : `<button class="btn" data-act="wa-acao" data-v="cliente">Ligar a um cliente</button>`}
         ${typeof window.abrirSimuladorConsignado === 'function' ? `<button class="btn" data-act="wa-simular" title="Simular INSS/SIAPE com os últimos documentos que o cliente mandou">🧮 Simular</button>` : ''}
         ${props.length ? `<select data-wa-prop aria-label="Proposta"><option value="">Proposta…</option>${props.map(p => `<option value="${esc(p.id)}"${p.id===c.proposta_id?' selected':''}>${esc((p.numero||p.id) + ' · ' + (p.banco||'') + ' · ' + (p.status||''))}</option>`).join('')}</select>` : ''}
@@ -391,6 +391,7 @@ function painelAcao(c){
   if(WA.acao === 'encaminhar') return painelEncaminhar();
   if(WA.acao === 'bloquear') return painelBloquear(c);
   if(WA.acao === 'cliente') return painelCliente(c);
+  if(WA.acao === 'dados') return painelDados(c);
   if(WA.acao === 'copiloto') return painelCopiloto();
   if(WA.acao === 'cartao') return painelCartao(c);
   if(WA.acao === 'resumo'){ const r = WA.ia.resumo[c.id];
@@ -1531,7 +1532,45 @@ function painelCliente(c){
     ${atual ? `<div class="wa-faixa cinza wa-faixa-rt"><span>Ligada a <b>${esc(atual.nome || '')}</b> ${cpfCurto(atual.cpf)}</span><span><button class="lnk" data-act="wa-cli-desligar">Desligar</button></span></div>` : ''}
     <label>Buscar por nome, CPF ou telefone<input data-wa-f="cliq" data-wa-redraw value="${esc(f.cliq == null ? fone(c.wa_id) : f.cliq)}" placeholder="Ex.: Maria, 123.456 ou 35 99999"></label>
     <div class="wa-enc">${pelo.map(x => `<button class="btn${x.id === c.cliente_id ? ' pri' : ''}" data-act="wa-cli-escolher" data-id="${esc(x.id)}">${esc(x.nome || 'Sem nome')} <small>${cpfCurto(x.cpf)} ${esc(fone(foneCliente(x)))}</small></button>`).join('') || '<small>Nenhum cliente encontrado. Digite pelo menos 2 letras do nome ou 4 números do CPF ou telefone.</small>'}</div>
-    <div class="wa-acoes"><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+    <div class="wa-acoes">${typeof gravar === 'function' ? `<button class="btn" data-act="wa-acao" data-v="dados">+ Cadastrar cliente novo</button>` : ''}<button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+}
+// Editar (ou cadastrar) o cliente sem sair da conversa: nome, CPF, nascimento, convênio, e-mail, telefones e anotações
+function painelDados(c){
+  const cli = c.cliente_id && (st().clientes || {})[c.cliente_id], f = WA.form;
+  if(!('nome' in f)){ const x = cli || {};
+    Object.assign(f, { nome: x.nome || (/^[\d()\s+-]*$/.test(c.nome_contato || '') ? '' : c.nome_contato || ''), cpf: x.cpf || '', nascimento: x.nascimento || '', convenio: x.convenio || '', email: x.email || '',
+      fones: (Array.isArray(x.contatos) && x.contatos.length ? x.contatos.map(t => t.numero) : (x.telefones || [])).filter(Boolean).map(n => fone(n)).join(', ') || fone(c.wa_id), obs: x.obs || '' }); }
+  const convs = (typeof cad === 'function' && cad().convenios) || ['INSS','SIAPE'];
+  const nomeConv = v => typeof v === 'string' ? v : (v && (v.nome || v.id)) || '';
+  return `<div class="wa-painel"><b>${cli ? 'Dados do cliente' : 'Cadastrar cliente novo'}</b><small>${cli ? 'Salva direto na ficha do cliente no CRM. Os outros campos da ficha continuam como estão.' : 'O cliente é criado no CRM e já fica ligado a esta conversa.'}</small>
+    <div class="wa-grade"><label>Nome<input data-wa-f="nome" value="${esc(f.nome)}"></label><label>CPF<input data-wa-f="cpf" inputmode="numeric" value="${esc(f.cpf)}" placeholder="000.000.000-00"></label>
+    <label>Nascimento<input type="date" data-wa-f="nascimento" value="${esc(f.nascimento)}"></label>
+    <label>Convênio<select data-wa-f="convenio"><option value="">Selecione</option>${convs.map(nomeConv).filter(Boolean).map(v => `<option${v === f.convenio ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+    <label>E-mail<input type="email" data-wa-f="email" value="${esc(f.email)}"></label><label>Telefones (separe por vírgula)<input data-wa-f="fones" value="${esc(f.fones)}"></label></div>
+    <label>Anotações<textarea rows="3" data-wa-f="obs" placeholder="Observações da ficha do cliente">${esc(f.obs)}</textarea></label>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-dados-salvar">${cli ? 'Salvar' : 'Cadastrar e ligar'}</button>${cli ? `<button class="btn" data-act="wa-ver-cliente" data-id="${esc(cli.id)}">Abrir ficha completa</button>` : ''}<button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
+}
+async function salvarDados(el){
+  const c = WA.conversas.find(x => x.id === WA.sel); if(!c || typeof gravar !== 'function') return;
+  const f = WA.form, todos = st().clientes || {}, antigo = (c.cliente_id && todos[c.cliente_id]) || null;
+  const nome = (f.nome || '').trim(), cpf = (f.cpf || '').replace(/\D/g, '');
+  if(!nome) return aviso('Informe o nome do cliente.', true);
+  const valido = cpf.length === 14 ? (typeof cnpjValido !== 'function' || cnpjValido(cpf)) : cpf.length === 11 && (typeof cpfValido !== 'function' || cpfValido(cpf));
+  if(cpf && !valido) return aviso('CPF inválido. Confira os 11 dígitos.', true);
+  if(!cpf && !antigo) return aviso('Informe o CPF para cadastrar o cliente.', true);
+  const dup = cpf && Object.values(todos).find(x => x.id !== (antigo && antigo.id) && String(x.cpf || '').replace(/\D/g, '') === cpf);
+  if(dup) return aviso('Já existe um cliente com este CPF: ' + dup.nome + '. Use "Ligar a um cliente" para escolher ele.', true);
+  const nums = String(f.fones || '').split(/[,;\n]/).map(x => x.replace(/\D/g, '')).filter(x => x.length >= 10).map(x => x.length > 11 && x.startsWith('55') ? x.slice(2) : x);
+  const velhos = antigo && Array.isArray(antigo.contatos) ? antigo.contatos : [];
+  const contatos = [...new Set(nums)].map(n => velhos.find(t => String(t.numero).replace(/\D/g, '') === n) || { numero:n, tipo:'Celular (WhatsApp)' });
+  const id = antigo ? antigo.id : (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)), agora = new Date().toISOString();
+  const novo = Object.assign(JSON.parse(JSON.stringify(antigo || {})), { id, nome, cpf, nascimento:f.nascimento || '', convenio:f.convenio || (antigo && antigo.convenio) || '',
+    email:(f.email || '').trim(), contatos, telefones:contatos.map(t => t.numero), obs:(f.obs || '').trim(), criadoEm:(antigo && antigo.criadoEm) || agora, atualizadoEm:agora });
+  if(!antigo){ novo.origem = 'WhatsApp'; novo.beneficios = []; novo.referencias = []; }
+  el.disabled = true;
+  try { await gravar('clientes', id, novo); } catch(e){ el.disabled = false; return aviso('Não foi possível salvar: ' + (e.message || e), true); }
+  if(!antigo){ await ligarCliente(id); aviso('Cliente cadastrado e ligado à conversa.'); }
+  else { WA.acao = null; WA.form = {}; aviso('Dados do cliente salvos.'); redesenha(); }
 }
 // Último atendimento do CRM com retorno agendado
 const retornoCrm = cid => { const l = Object.values(st().atendimentos || {}).filter(a => a.clienteId === cid).sort((a, b) => (b.em || '').localeCompare(a.em || '')); return l[0] && l[0].retorno ? l[0] : null; };
@@ -1581,6 +1620,7 @@ async function ligarCliente(cid){
 }
 Object.assign(window.WA_ACTS, {
   'wa-cli-escolher': el => ligarCliente(el.dataset.id),
+  'wa-dados-salvar': el => salvarDados(el),
   'wa-cli-desligar': () => { if(confirm('Desligar esta conversa do cliente?')) ligarCliente(null); },
 });
 function painelBloquear(c){
