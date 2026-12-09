@@ -860,7 +860,7 @@ function blocoQr(){
     <div class="wa-acoes"><button class="btn" data-act="wa-evo-salvar">Salvar servidor</button>
     ${pronto ? `<input data-wa-evo="nome" value="${esc(E.nome||'')}" placeholder="Nome (ex.: Comercial 2)" style="max-width:200px"><button class="btn pri" data-act="wa-qr-novo"${E.ocupado?' disabled':''}>Conectar número por QR Code</button>` : ''}</div>
     ${qrs.map(c => { const s = ST[c.qr_status] || ['Sem informação','#6b7280']; return `<div class="wa-qrlin"><b>${esc(c.nome)}</b>${c.numero_exibicao ? ' · ' + esc(c.numero_exibicao) : ''} ${chipSt(s)}
-      <span class="wa-acoes">${c.qr_status !== 'open' ? `<button class="btn" data-act="wa-qr-ver" data-id="${c.id}">Mostrar QR Code</button>` : ''}<button class="btn" data-act="wa-qr-sair" data-id="${c.id}">Desconectar</button><button class="lnk" data-act="wa-qr-apagar" data-id="${c.id}">Remover</button></span></div>`; }).join('')}
+      <span class="wa-acoes">${c.qr_status !== 'open' ? `<button class="btn" data-act="wa-qr-ver" data-id="${c.id}">Mostrar QR Code</button>` : ''}<button class="btn" data-act="wa-qr-hist" data-id="${c.id}" title="Traz para o CRM as conversas que já estavam no celular">Importar histórico do celular</button><button class="btn" data-act="wa-qr-sair" data-id="${c.id}">Desconectar</button><button class="lnk" data-act="wa-qr-apagar" data-id="${c.id}">Remover</button></span></div>`; }).join('')}
     ${E.qr ? `<div class="wa-qrimg"><img src="${E.qr.startsWith('data:') ? E.qr : 'data:image/png;base64,' + E.qr}" alt="QR Code"><p>No celular: WhatsApp Business › ⋮ › <b>Dispositivos conectados</b> › <b>Conectar dispositivo</b> e aponte para este código. Ele muda a cada poucos segundos.</p><button class="lnk" data-act="wa-qr-fechar">Fechar</button></div>` : ''}
   </div>`;
 }
@@ -1264,6 +1264,14 @@ window.WA_ACTS = {
     if(d.estado === 'open'){ if(c) c.qr_status = 'open'; aviso('Esse número já está conectado.'); redesenha(); return; }
     if(!d.qr) return aviso('O servidor ainda não gerou o QR Code. Tente de novo em alguns segundos.', true);
     WA.evo.qr = d.qr; redesenha(); vigiarQr(id); },
+  'wa-qr-hist': async el => {
+    if(!confirm('Importar as conversas que já estão no celular?\n\nO número será desconectado e aparece um QR Code novo. Leia com o mesmo celular (WhatsApp Business › Dispositivos conectados). Depois o histórico vai entrando sozinho em alguns minutos, como conversas encerradas, sem enviar nada aos clientes.')) return;
+    const id = el.dataset.id; el.disabled = true; const r = await chamarQr({ acao:'historico', conta_id:id }); el.disabled = false; if(!r) return;
+    const c = WA.contas.find(x => x.id === id); if(c) c.qr_status = 'close';
+    await new Promise(ok => setTimeout(ok, 2500));
+    const d = await chamarQr({ acao:'qr', conta_id:id });
+    if(d && d.qr){ WA.evo.qr = d.qr; redesenha(); vigiarQr(id); aviso('Leia o QR Code. O histórico chega em alguns minutos depois de conectar.'); }
+    else { redesenha(); aviso('Desconectado. Clique em "Mostrar QR Code" para ler de novo.'); } },
   'wa-qr-fechar': () => { WA.evo.qr = null; clearInterval(WA._qrT); redesenha(); },
   'wa-qr-sair': async el => { if(!confirm('Desconectar este WhatsApp do CRM? Para voltar, é só escanear o QR Code de novo.')) return;
     const id = el.dataset.id; if(await chamarQr({ acao:'sair', conta_id:id })){ const c = WA.contas.find(x => x.id === id); if(c) c.qr_status = 'close'; aviso('Desconectado.'); redesenha(); } },

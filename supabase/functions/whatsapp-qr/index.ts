@@ -7,6 +7,8 @@
 //   { acao:'estado', conta_id }  -> open | connecting | close
 //   { acao:'sair', conta_id }    -> desconecta o celular
 //   { acao:'apagar', conta_id }  -> desconecta e apaga a instância (as conversas ficam)
+//   { acao:'historico', conta_id } -> liga o histórico completo e desconecta; ao ler o QR de novo,
+//                                    o WhatsApp manda as conversas antigas (evento MESSAGES_SET), que entram encerradas
 // Avisos da Evolution: POST ?t=<senha>&i=<instância> com { event, instance, data }
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cors } from "../_shared/meta.ts";
@@ -29,6 +31,7 @@ async function chamar(evo: Evo, caminho: string, metodo = "GET", corpo?: unknown
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, j };
 }
+const EVENTOS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "MESSAGES_SET", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
 const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
 const estadoDe = (j: any) => String(j?.instance?.state ?? j?.state ?? "").toLowerCase();
 
@@ -59,7 +62,7 @@ Deno.serve(async (req) => {
         rejectCall: false, groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: false,
         webhook: {
           url: `${URL_SB}/functions/v1/whatsapp-qr?t=${evo.webhook}&i=${inst}`, byEvents: false, base64: true,
-          events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
+          events: EVENTOS,
         },
       });
       if (!r.ok) return resp({ erro: msgEvo(r) }, 502);
@@ -87,6 +90,19 @@ Deno.serve(async (req) => {
       const est = r.ok ? estadoDe(r.j) || "close" : "close";
       await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: est });
       return resp({ ok: true, estado: est });
+    }
+    if (b.acao === "historico") {
+      // 1) histórico completo ligado  2) aviso das mensagens antigas ligado  3) desconecta para ler o QR de novo
+      const s = await chamar(evo, `/settings/set/${inst}`, "POST", {
+        rejectCall: false, msgCall: "", groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: true,
+      });
+      if (!s.ok) return resp({ erro: msgEvo(s) }, 502);
+      const w = await chamar(evo, `/webhook/set/${inst}`, "POST", { webhook: {
+        enabled: true, url: `${URL_SB}/functions/v1/whatsapp-qr?t=${evo.webhook}&i=${inst}`, byEvents: false, base64: true, events: EVENTOS } });
+      if (!w.ok) return resp({ erro: msgEvo(w) }, 502);
+      await chamar(evo, `/instance/logout/${inst}`, "DELETE");
+      await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: "close" });
+      return resp({ ok: true });
     }
     if (b.acao === "sair" || b.acao === "apagar") {
       await chamar(evo, `/instance/logout/${inst}`, "DELETE");
@@ -126,9 +142,17 @@ async function aviso(req: Request, url: URL) {
     if (est) await admin.rpc("wa_qr_status", { p_phone_number_id: pn, p_status: est, p_numero: numero ? "+" + numero : null });
   } else if (ev === "qrcode.updated") {
     await admin.rpc("wa_qr_status", { p_phone_number_id: pn, p_status: "connecting" });
+  } else if (ev === "messages.set") {
+    // Histórico do celular (depois de ler o QR com o histórico completo ligado)
+    const lista = Array.isArray(p.data) ? p.data : Array.isArray(p.data?.messages) ? p.data.messages : [];
+    tarefas.push(importar(pn, lista));
   } else if (ev === "messages.upsert") {
     const lista = Array.isArray(p.data) ? p.data : [p.data];
-    for (const d of lista) tarefas.push(mensagem(conta, pn, d));
+    // Mensagem com mais de 24 h (histórico reenviado ao reconectar) entra como histórico: nunca dispara resposta automática
+    const limite = Date.now() / 1000 - 24 * 3600;
+    const antigas = lista.filter((d: any) => Number(d?.messageTimestamp ?? Infinity) < limite);
+    if (antigas.length) tarefas.push(importar(pn, antigas));
+    for (const d of lista) if (!antigas.includes(d)) tarefas.push(mensagem(conta, pn, d));
   } else if (ev === "messages.update") {
     const lista = Array.isArray(p.data) ? p.data : [p.data];
     const mapa: Record<string, string> = { SERVER_ACK: "sent", DELIVERY_ACK: "delivered", READ: "read", PLAYED: "read", ERROR: "failed" };
@@ -208,6 +232,46 @@ async function mensagem(conta: any, pn: string, d: any) {
       }
     }
   } catch (e) { console.error("qr mensagem", e); }
+}
+
+// Converte o histórico da Evolution e grava em lotes (conversas encerradas, sem automações)
+async function importar(pn: string, lista: any[]) {
+  const itens: Record<string, unknown>[] = [];
+  for (const d of lista) {
+    const key = d?.key ?? {};
+    const jid = String(key.remoteJid ?? "");
+    if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
+    const fone = soDig(jid.endsWith("@lid") ? (key.remoteJidAlt ?? key.senderPn ?? d?.senderPn ?? "") : jid);
+    const msg = d?.message ?? {};
+    if (!fone || !key.id || msg.protocolMessage || msg.senderKeyDistributionMessage || msg.reactionMessage) continue;
+    const texto = textoHistorico(msg);
+    if (!texto) continue;
+    itens.push({ fone, nome: key.fromMe ? null : (d?.pushName ?? null), id: String(key.id), dir: key.fromMe ? "saida" : "entrada",
+      texto, ts: Number(d?.messageTimestamp?.low ?? d?.messageTimestamp ?? 0) || null });
+  }
+  let novas = 0;
+  for (let i = 0; i < itens.length; i += 400) {
+    const { data, error } = await admin.rpc("wa_importar_historico", { p_pn: pn, p_itens: itens.slice(i, i + 400) });
+    if (error) { console.error("qr historico", error); return; }
+    novas += Number(data ?? 0);
+  }
+  console.log(`qr historico ${pn}: ${lista.length} recebidas, ${itens.length} validas, ${novas} novas`);
+}
+
+function textoHistorico(msg: any): string {
+  const m = msg?.ephemeralMessage?.message ?? msg?.viewOnceMessage?.message ?? msg?.viewOnceMessageV2?.message ?? msg;
+  const leg = (o: any) => (o?.caption ? " " + o.caption : "");
+  if (m?.conversation || m?.extendedTextMessage) return m.conversation ?? m.extendedTextMessage?.text ?? "";
+  if (m?.imageMessage) return "📷 Foto" + leg(m.imageMessage);
+  if (m?.videoMessage) return "🎬 Vídeo" + leg(m.videoMessage);
+  if (m?.audioMessage) return "🎤 Áudio";
+  if (m?.stickerMessage) return "Figurinha";
+  const doc = m?.documentMessage ?? m?.documentWithCaptionMessage?.message?.documentMessage;
+  if (doc) return "📄 " + (doc.fileName ?? "Documento") + leg(doc);
+  if (m?.contactMessage) return "👤 Contato: " + (m.contactMessage.displayName ?? "");
+  if (m?.locationMessage) return "📍 Localização";
+  if (m?.buttonsResponseMessage || m?.listResponseMessage) return m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? "";
+  return "";
 }
 
 function textoDe(msg: any) {
