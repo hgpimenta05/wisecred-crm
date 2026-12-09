@@ -64,6 +64,7 @@ async function carregarListas(){
     sb.from('wa_programadas').select('*').in('status', ['pendente','enviando','falhou']).order('quando').limit(500),
     sb.from('wa_arquivos').select('*').order('nome'),
   ]);
+  sb.from('wa_figurinhas').select('*').order('criado_em', { ascending:false }).then(r => { WA.temFig = !r.error; WA.figurinhas = r.error ? [] : r.data || []; });
   if(!mo.error) WA.motivos = mo.data; WA.temArq = !aq.error; if(!aq.error) WA.arquivos = aq.data || []; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
   await carregarMais();
@@ -338,7 +339,7 @@ function telaChat(){
       ${WA.grav && WA.grav.conversa === c.id ? `<div class="wa-anexo wa-grav"><span class="rec">●</span> Gravando <b data-wa-rec-t>${fmtSeg(WA.grav.seg)}</b><button class="btn" data-act="wa-grav-cancelar">Cancelar</button><button class="btn pri" data-act="wa-grav-enviar">Parar e enviar</button></div>` : ''}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
-      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
+      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}${WA.temFig ? `<button class="btn wa-raio${WA.acao === 'figurinhas' ? ' on' : ''}" data-act="wa-acao" data-v="${WA.acao === 'figurinhas' ? '' : 'figurinhas'}" title="Figurinhas da equipe" aria-label="Figurinhas">😀</button>` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
       <button class="btn wa-raio${WA.emoji ? ' on' : ''}" data-act="wa-emoji" title="Emojis" aria-label="Emojis">😊</button>
       ${WA.temCfg ? `<button class="btn wa-raio" data-act="wa-acao" data-v="contato" title="Enviar contato" aria-label="Enviar contato">👤</button><button class="btn wa-raio" data-act="wa-acao" data-v="botoes" title="Mensagem com botões" aria-label="Mensagem com botões">☰</button>` : ''}
@@ -392,6 +393,7 @@ function painelAcao(c){
   if(WA.acao === 'bloquear') return painelBloquear(c);
   if(WA.acao === 'cliente') return painelCliente(c);
   if(WA.acao === 'dados') return painelDados(c);
+  if(WA.acao === 'figurinhas') return painelFigurinhas();
   if(WA.acao === 'copiloto') return painelCopiloto();
   if(WA.acao === 'cartao') return painelCartao(c);
   if(WA.acao === 'resumo'){ const r = WA.ia.resumo[c.id];
@@ -524,16 +526,16 @@ async function recarregarConversa(id){
 }
 
 /* ---------- arquivos ---------- */
-const tipoMeta = mime => { mime = (mime||'').toLowerCase(); return /^image\/(jpeg|png)$/.test(mime) ? 'image' : /^video\/(mp4|3gpp)$/.test(mime) ? 'video' : /^audio\/(aac|mp4|mpeg|amr|ogg|x-m4a|mp3)$/.test(mime) ? 'audio' : 'document'; };
-const LIMITE = { image:5, video:16, audio:16, document:50 };
-const iconeArq = mime => ({ image:'🖼️', video:'🎬', audio:'🎵', document:'📄' })[tipoMeta(mime)];
+const tipoMeta = mime => { mime = (mime||'').toLowerCase(); return mime === 'image/webp' ? 'sticker' : /^image\/(jpeg|png)$/.test(mime) ? 'image' : /^video\/(mp4|3gpp)$/.test(mime) ? 'video' : /^audio\/(aac|mp4|mpeg|amr|ogg|x-m4a|mp3)$/.test(mime) ? 'audio' : 'document'; };
+const LIMITE = { image:5, video:16, audio:16, document:50, sticker:0.5 };
+const iconeArq = mime => ({ image:'🖼️', video:'🎬', audio:'🎵', document:'📄', sticker:'😀' })[tipoMeta(mime)];
 const tamanhoArq = b => !b ? '' : b < 1048576 ? Math.max(1, Math.round(b/1024)) + ' KB' : (b/1048576).toFixed(1).replace('.', ',') + ' MB';
 const nomeSeguro = n => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w.\-]+/g,'_').slice(-80);
 const NORMAL = { 'audio/x-m4a':'audio/mp4', 'audio/m4a':'audio/mp4', 'audio/mp3':'audio/mpeg', 'audio/opus':'audio/ogg', 'audio/x-aac':'audio/aac' };
 const mimeDe = f => NORMAL[(f.type||'').toLowerCase()] || f.type || ({ pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', mp4:'video/mp4', mp3:'audio/mpeg', ogg:'audio/ogg', m4a:'audio/mp4', opus:'audio/ogg' })[(f.name.split('.').pop()||'').toLowerCase()] || 'application/octet-stream';
 async function subirArquivo(f, pasta){
   const mime = mimeDe(f), t = tipoMeta(mime), emp = pasta === 'biblioteca' ? (WA.contas[0]||{}).empresa_id : (WA.conversas.find(x => x.id === WA.sel)||{}).empresa_id;
-  if(f.size > LIMITE[t] * 1048576) { aviso(`${f.name}: grande demais. Limite da Meta para ${({image:'foto',video:'vídeo',audio:'áudio',document:'documento'})[t]}: ${LIMITE[t]} MB.`, true); return null; }
+  if(f.size > LIMITE[t] * 1048576) { aviso(`${f.name}: grande demais. Limite da Meta para ${({image:'foto',video:'vídeo',audio:'áudio',document:'documento',sticker:'figurinha'})[t]}: ${LIMITE[t]} MB.`, true); return null; }
   if(!emp){ aviso('Não foi possível identificar a empresa. Recarregue a página.', true); return null; }
   const caminho = `${emp}/${pasta}/${Date.now()}-${Math.random().toString(36).slice(2,8)}-${nomeSeguro(f.name)}`;
   let dados, r;
@@ -670,8 +672,9 @@ const balao = (m, rs, cid) => { rs = rs || {}; const q = cid && WA.busca[cid]; c
   ${m.direcao === 'saida' && autorMsg(m) ? `<small class="wa-autor">${esc(autorMsg(m))}</small>` : ''}
   ${cit ? `<div class="wa-cit"><small>${cit.direcao === 'entrada' ? 'Cliente' : esc(autorMsg(cit) || 'Nós')}</small>${esc(resumoMsg(cit))}</div>` : m.responde_a && m.tipo !== 'reaction' && cid ? '<div class="wa-cit">↩ resposta a uma mensagem antiga</div>' : ''}
   ${m.midia && m.midia.caminho && /^image\//.test(m.midia.mime||'') ? `<button class="wa-foto" data-act="wa-midia" data-id="${m.id}" aria-label="Abrir imagem"><img data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}" alt=""></button>` : ''}
+  ${m.tipo === 'sticker' && m.direcao === 'entrada' && m.midia && m.midia.caminho && WA.temFig ? `<button class="lnk" data-act="wa-fig-guardar" data-id="${m.id}">⭐ Salvar nas figurinhas da equipe</button>` : ''}
   ${m.midia && m.midia.caminho && /^audio\//.test(m.midia.mime||'') ? `<span class="wa-audio"><audio controls preload="none" data-wa-img="${esc(m.midia.caminho)}" src="${esc(WA.urls[m.midia.caminho]||'')}"></audio><button class="wa-vel" data-act="wa-vel" title="Velocidade do áudio">${String(WA.vel).replace('.', ',')}x</button></span>${m.midia.transcricao ? `<small class="wa-transc">📝 ${marca(m.midia.transcricao, q)}</small>` : `<button class="lnk wa-transc-btn" data-act="wa-ia-transcrever" data-id="${m.id}"${WA.ia.transcrevendo[m.id] ? ' disabled' : ''}>${WA.ia.transcrevendo[m.id] ? 'Transcrevendo…' : '📝 Transcrever áudio'}</button>`}` : ''}
-  ${m.midia && (m.midia.caminho || m.midia.id) ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
+  ${m.midia && (m.midia.caminho || m.midia.id) && !(m.tipo === 'sticker' && m.midia.caminho) ? `<button class="lnk" data-act="wa-midia" data-id="${m.id}">${m.midia.caminho ? iconeArq(m.midia.mime) + ' ' + esc(m.midia.nome || 'Abrir arquivo') : 'Arquivo ainda baixando…'}</button>${m.midia.doc_id && m.midia.doc_id !== '-' ? '<small class="wa-doc-ok">✓ na pasta do cliente</small>' : ''}` : ''}
   ${extrasMsg(m)}
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
   ${m.tipo === 'contacts' && m.midia && m.midia.contatos ? '' : `<p>${marca(textoMsg(m), q)}</p>`}
@@ -1534,6 +1537,36 @@ function painelCliente(c){
     <div class="wa-enc">${pelo.map(x => `<button class="btn${x.id === c.cliente_id ? ' pri' : ''}" data-act="wa-cli-escolher" data-id="${esc(x.id)}">${esc(x.nome || 'Sem nome')} <small>${cpfCurto(x.cpf)} ${esc(fone(foneCliente(x)))}</small></button>`).join('') || '<small>Nenhum cliente encontrado. Digite pelo menos 2 letras do nome ou 4 números do CPF ou telefone.</small>'}</div>
     <div class="wa-acoes">${typeof gravar === 'function' ? `<button class="btn" data-act="wa-acao" data-v="dados">+ Cadastrar cliente novo</button>` : ''}<button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
 }
+// Figurinhas salvas pela equipe (todo mundo vê; clique envia)
+function painelFigurinhas(){
+  const fs = WA.figurinhas || [];
+  requestAnimationFrame(carregarImgs);
+  return `<div class="wa-painel"><b>Figurinhas da equipe</b><small>Clique para enviar. Para salvar uma nova, escolha uma imagem (ela vira figurinha quadrada) ou use ⭐ numa figurinha que o cliente mandou.</small>
+    <div class="wa-figs">${fs.map(f => `<span class="wa-fig"><button data-act="wa-fig-enviar" data-id="${f.id}" title="${esc(f.nome || 'Enviar figurinha')}"${WA.enviando ? ' disabled' : ''}><img data-wa-img="${esc(f.caminho)}" src="${esc(WA.urls[f.caminho]||'')}" alt="${esc(f.nome||'figurinha')}"></button>${f.criado_por === eu() || podeEquipe() ? `<button class="wa-fig-x" data-act="wa-fig-apagar" data-id="${f.id}" title="Apagar figurinha" aria-label="Apagar figurinha">×</button>` : ''}</span>`).join('') || '<small>Nenhuma figurinha salva ainda.</small>'}</div>
+    <div class="wa-acoes"><label class="btn">+ Nova figurinha<input type="file" accept="image/*" data-wa-fig-nova hidden></label><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+}
+// Qualquer imagem vira WebP 512x512 (transparente nas bordas), como o WhatsApp exige; tenta caber em 100 KB
+async function paraFigurinha(blob){
+  const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Imagem inválida.')); i.src = URL.createObjectURL(blob); });
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const g = cv.getContext('2d');
+  const k = Math.min(512 / img.width, 512 / img.height), w = img.width * k, h = img.height * k;
+  g.drawImage(img, (512 - w) / 2, (512 - h) / 2, w, h); URL.revokeObjectURL(img.src);
+  for(const q of [0.9, 0.75, 0.6, 0.45, 0.3]){
+    const b = await new Promise(ok => cv.toBlob(ok, 'image/webp', q));
+    if(!b || b.type !== 'image/webp') throw new Error('Este navegador não gera figurinhas. Use o Chrome.');
+    if(b.size <= 100 * 1024 || q === 0.3) return b;
+  }
+}
+async function salvarFigurinha(blob, nome){
+  const emp = (WA.contas[0]||{}).empresa_id; if(!emp) return aviso('Recarregue a página.', true);
+  let webp; try { webp = blob.type === 'image/webp' && blob.size <= 500 * 1024 ? blob : await paraFigurinha(blob); } catch(e){ return aviso(e.message, true); }
+  const caminho = `${emp}/figurinhas/${Date.now()}-${Math.random().toString(36).slice(2,8)}.webp`;
+  const up = await sb.storage.from('whatsapp').upload(caminho, webp, { contentType:'image/webp', upsert:false });
+  if(up.error) return aviso('Não foi possível salvar: ' + up.error.message, true);
+  const r = await sb.from('wa_figurinhas').insert({ caminho, nome: (nome || '').slice(0, 80) || null }).select().single();
+  if(r.error){ sb.storage.from('whatsapp').remove([caminho]); return aviso(r.error.message, true); }
+  WA.figurinhas = [r.data, ...(WA.figurinhas || [])]; aviso('Figurinha salva para a equipe.'); redesenha();
+}
 // Editar (ou cadastrar) o cliente sem sair da conversa: nome, CPF, nascimento, convênio, e-mail, telefones e anotações
 function painelDados(c){
   const cli = c.cliente_id && (st().clientes || {})[c.cliente_id], f = WA.form;
@@ -1621,6 +1654,14 @@ async function ligarCliente(cid){
 Object.assign(window.WA_ACTS, {
   'wa-cli-escolher': el => ligarCliente(el.dataset.id),
   'wa-dados-salvar': el => salvarDados(el),
+  'wa-fig-enviar': async el => { const f = (WA.figurinhas||[]).find(x => x.id === el.dataset.id); if(!f) return;
+    const ok = await enviar({ conversa_id:WA.sel, midia:{ caminho:f.caminho, mime:'image/webp', nome:'figurinha.webp' } }); if(ok){ WA.acao = null; redesenha(); } },
+  'wa-fig-apagar': async el => { const f = (WA.figurinhas||[]).find(x => x.id === el.dataset.id); if(!f || !confirm('Apagar esta figurinha para toda a equipe?')) return;
+    const r = await sb.from('wa_figurinhas').delete().eq('id', f.id); if(r.error) return aviso(r.error.message, true);
+    sb.storage.from('whatsapp').remove([f.caminho]); WA.figurinhas = WA.figurinhas.filter(x => x.id !== f.id); redesenha(); },
+  'wa-fig-guardar': async el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === el.dataset.id); if(!m || !m.midia || !m.midia.caminho) return;
+    el.disabled = true; const r = await sb.storage.from('whatsapp').download(m.midia.caminho); el.disabled = false;
+    if(r.error || !r.data) return aviso('Não foi possível baixar a figurinha.', true); salvarFigurinha(r.data, ''); },
   'wa-cli-desligar': () => { if(confirm('Desligar esta conversa do cliente?')) ligarCliente(null); },
 });
 function painelBloquear(c){
@@ -1882,6 +1923,7 @@ document.addEventListener('input', ev => { const t = ev.target;
 document.addEventListener('change', async ev => { const t = ev.target;
   if(t.matches('[data-wa-chk]')){ WA.form[t.dataset.waF] = t.checked; redesenha(); return; }
   if(t.matches('[data-wa-aval]')){ WA.form.aval = t.checked; return; }
+  if(t.matches('[data-wa-fig-nova]')){ const f = t.files[0]; t.value = ''; if(f) salvarFigurinha(f, f.name.replace(/\.[^.]+$/, '')); return; }
   if(t.matches('[data-wa-file]')){ const f = t.files[0]; if(!f) return; const id = WA.sel; WA.subindo = true;
     let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
   if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; let ok = 0;
@@ -2053,6 +2095,7 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa.wa-so{grid-template-columns:1fr}.wa-cfg{gap:14px}.wa-cfg code{word-break:break-all;user-select:all}
 .wa-qrlin{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid var(--line,#dce1e9);padding-top:8px}.wa-qrlin .wa-acoes{margin-left:auto}
 .wa-qrimg{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}.wa-qrimg img{width:260px;height:260px;background:#fff;padding:8px;border-radius:8px}
+.wa-figs{display:flex;flex-wrap:wrap;gap:6px;max-height:260px;overflow:auto}.wa-fig{position:relative}.wa-fig>button:first-child{border:1px solid var(--line,#dce1e9);background:var(--surface,#fff);border-radius:8px;padding:2px;cursor:pointer}.wa-fig img{width:72px;height:72px;object-fit:contain;display:block}.wa-fig-x{position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;border:0;background:#b8322b;color:#fff;font-size:12px;line-height:18px;padding:0;cursor:pointer}
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}

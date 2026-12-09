@@ -87,6 +87,7 @@ async function enviarMidia(usuario: any, b: Record<string, any>) {
   if (ehQr(prep)) {
     const t = prep.tipo as string;
     if (t === "audio") return qrFim(prep, await evoChamar(prep, "sendWhatsAppAudio", { number: soDig(prep.para), audio: link.signedUrl }));
+    if (t === "sticker") return qrFim(prep, await evoChamar(prep, "sendSticker", { number: soDig(prep.para), sticker: link.signedUrl }));
     return qrFim(prep, await evoChamar(prep, "sendMedia", {
       number: soDig(prep.para), mediatype: t === "sticker" ? "image" : t, mimetype: b.midia?.mime ?? undefined,
       caption: prep.legenda ?? undefined, media: link.signedUrl, fileName: prep.nome ?? undefined,
