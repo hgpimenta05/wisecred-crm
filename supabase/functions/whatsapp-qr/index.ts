@@ -7,6 +7,7 @@
 //   { acao:'estado', conta_id }  -> open | connecting | close
 //   { acao:'sair', conta_id }    -> desconecta o celular
 //   { acao:'apagar', conta_id }  -> desconecta e apaga a instância (as conversas ficam)
+//   { acao:'fotos', conta_id, numeros:[...] } -> { fotos: { numero: url|null } } (qualquer usuário da empresa)
 //   { acao:'historico', conta_id } -> liga o histórico completo e desconecta; ao ler o QR de novo,
 //                                    o WhatsApp manda as conversas antigas (evento MESSAGES_SET), que entram encerradas
 // Avisos da Evolution: POST ?t=<senha>&i=<instância> com { event, instance, data }
@@ -47,7 +48,7 @@ Deno.serve(async (req) => {
   let b: Record<string, any>;
   try { b = await req.json(); } catch { return resp({ erro: "Dados inválidos" }, 400); }
   const { data: master } = await usuario.rpc("sou_master");
-  if (master !== true && b.acao !== "estado") return resp({ erro: "Somente o master pode ligar números." }, 403);
+  if (master !== true && b.acao !== "estado" && b.acao !== "fotos") return resp({ erro: "Somente o master pode ligar números." }, 403);
   const { data: emp } = await usuario.rpc("minha_empresa");
   if (!emp) return resp({ erro: "Faça login novamente." }, 401);
   const evo = await evoDe(emp);
@@ -90,6 +91,18 @@ Deno.serve(async (req) => {
       const est = r.ok ? estadoDe(r.j) || "close" : "close";
       await admin.rpc("wa_qr_status", { p_phone_number_id: conta.phone_number_id, p_status: est });
       return resp({ ok: true, estado: est });
+    }
+    if (b.acao === "fotos") {
+      const nums = (Array.isArray(b.numeros) ? b.numeros : []).map(soDig).filter(Boolean).slice(0, 25);
+      const fotos: Record<string, string | null> = {};
+      await Promise.all(nums.map(async (n: string) => {
+        try {
+          const r = await chamar(evo, `/chat/fetchProfilePictureUrl/${inst}`, "POST", { number: n });
+          const u = r.ok ? (r.j?.profilePictureUrl ?? null) : null;
+          fotos[n] = typeof u === "string" && u.startsWith("https://") ? u : null;
+        } catch { fotos[n] = null; }
+      }));
+      return resp({ ok: true, fotos });
     }
     if (b.acao === "historico") {
       // 1) histórico completo ligado  2) aviso das mensagens antigas ligado  3) desconecta para ler o QR de novo

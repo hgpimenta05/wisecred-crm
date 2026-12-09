@@ -5,7 +5,7 @@
    Usa do adaptador: window.sb (supabase-js já logado).
    ===================================================================== */
 (function(){
-const WA = window.WA = { contas:[], evo:{}, conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
+const WA = window.WA = { fotos:(() => { try { const f = JSON.parse(sessionStorage.getItem('wa-fotos-v1')||'{}'); return f && typeof f === 'object' ? f : {}; } catch(_){ return {}; } })(), _fotoPedidas:new Set(), contas:[], evo:{}, conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
@@ -191,7 +191,28 @@ const vencido = r => new Date(r.quando).getTime() <= Date.now();
 const variosNumeros = () => WA.contas.length > 1;
 const rotuloNum = id => { const k = WA.contas.find(x => x.id === id); return !k ? '' : k.tipo === 'qr' ? (k.nome || 'QR Code') : 'Oficial'; };
 const chipNum = id => variosNumeros() ? `<span class="wa-num-l${(WA.contas.find(x => x.id === id)||{}).tipo === 'qr' ? ' qr' : ''}" title="Chegou pelo número ${esc((WA.contas.find(x => x.id === id)||{}).numero_exibicao || '')}">${esc(rotuloNum(id))}</span>` : '';
-const filtroNum = () => variosNumeros() ? `<select class="wa-ftag" data-wa-fconta aria-label="Filtrar por número"><option value="">Todos os números</option>${WA.contas.map(k => `<option value="${k.id}"${k.id===WA.fConta?' selected':''}>${esc(rotuloNum(k.id) + (k.numero_exibicao ? ' · ' + k.numero_exibicao : ''))}</option>`).join('')}</select>` : '';
+const ehQrConta = id => (WA.contas.find(x => x.id === id)||{}).tipo === 'qr';
+// Abas por número (Todos / Oficial / Comercial 2), com contagem de não lidas
+const filtroNum = () => !variosNumeros() ? '' : `<div class="wa-abasnum" role="tablist" aria-label="Número">${[['', 'Todos'], ...WA.contas.map(k => [k.id, rotuloNum(k.id)])].map(([id, t]) => {
+    const n = WA.conversas.filter(c => c.status !== 'encerrada' && c.nao_lidas && (!id || c.conta_id === id)).length;
+    return `<button role="tab" class="${(WA.fConta||'')===id?'on':''}${id && ehQrConta(id) ? ' qr' : ''}" data-act="wa-fconta" data-v="${id}" aria-selected="${(WA.fConta||'')===id}">${esc(t)}${n ? ` <i>${n}</i>` : ''}</button>`; }).join('')}</div>`;
+// Foto de perfil (só número por QR Code: a API oficial da Meta não entrega a foto do cliente)
+const fotoDe = c => c && ehQrConta(c.conta_id) ? (WA.fotos[c.conta_id + ':' + c.wa_id] || null) : null;
+const avatar = (c, txt) => { const f = fotoDe(c); return f && f.url ? `<img src="${esc(f.url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${esc(txt).replace(/'/g,'')}'))">` : esc(txt); };
+function pedirFotos(){
+  if(WA._fotoT) return; WA._fotoT = setTimeout(async () => { WA._fotoT = null;
+    const vistos = listaFiltrada().slice(0, 60).concat(WA.sel ? WA.conversas.filter(c => c.id === WA.sel) : []);
+    const porConta = {};
+    vistos.forEach(c => { if(!ehQrConta(c.conta_id)) return; const k = c.conta_id + ':' + c.wa_id; if(k in WA.fotos || WA._fotoPedidas.has(k)) return;
+      WA._fotoPedidas.add(k); (porConta[c.conta_id] = porConta[c.conta_id] || []).push(c.wa_id); });
+    let mudou = false;
+    for(const [conta, nums] of Object.entries(porConta)) for(let i = 0; i < nums.length; i += 20){
+      try { const { data } = await sb.functions.invoke('whatsapp-qr', { body:{ acao:'fotos', conta_id:conta, numeros:nums.slice(i, i+20) } });
+        for(const n of nums.slice(i, i+20)){ WA.fotos[conta + ':' + n] = { url: (data && data.fotos && data.fotos[n]) || null, em: Date.now() }; mudou = true; }
+      } catch(_){}
+    }
+    if(mudou){ try { sessionStorage.setItem('wa-fotos-v1', JSON.stringify(WA.fotos)); } catch(_){} redesenha(); }
+  }, 400); }
 function listaFiltrada(funil){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
   return WA.conversas.filter(c => {
@@ -225,6 +246,7 @@ window.vConversas = function(){
   if(foraDoAcesso()) return `<div class="head"><div><h1>Conversas</h1><p>Fora do seu horário de acesso ao atendimento. Fale com o gestor se precisar entrar agora.</p></div></div>`;
   if(WA.sug) requestAnimationFrame(desenharSug);
   requestAnimationFrame(carregarImgs);
+  if(WA.contas.some(k => k.tipo === 'qr')) pedirFotos();
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
     <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
@@ -234,14 +256,14 @@ window.vConversas = function(){
     ${WA.equipe.length && WA.temCfg ? `<span class="wa-online">${WA.equipe.filter(p => statusDe(p.login) !== 'offline').map(p => `<span>${ponto(p.login)}${esc(p.nome.split(' ')[0])}</span>`).join('') || '<small>Ninguém online</small>'}</span>` : ''}</div>
   ${WA.modo === 'tarefas' && !WA.cad && !WA.config ? telaTarefas() : WA.modo === 'recados' && !WA.cad && !WA.config ? telaRecados() : WA.modo === 'disp' && !WA.cad && !WA.config ? telaDisp() : WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
+      ${filtroNum()}
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
-      ${filtroNum()}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
-    <section class="wa-chat">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : telaPainel()}</section>
+    <section class="wa-chat${!WA.config && !WA.cad && (WA.nova ? ehQrConta(WA.nova.conta_id) : chatQr()) ? ' qr' : ''}">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : telaPainel()}</section>
   </div>`}`;
 };
 
@@ -261,10 +283,10 @@ function telaFunil(){
   const porEtapa = Object.fromEntries(WA.etapas.map(e => [e.id, []]));
   cards.forEach(c => { const e = etapaDe(c); if(e) porEtapa[e.id].push(c); });
   return `<div class="wa-funil-filtros">
+      ${filtroNum()}
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
       <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas').map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
-      ${filtroNum()}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
       <select class="wa-ftag" data-wa-ordf aria-label="Ordenar cartões">${ORD_FUNIL.map(([k,t]) => `<option value="${k}"${(WA.ordFunil||'msg')===k?' selected':''}>Ordenar: ${t}</option>`).join('')}</select>
       <small class="wa-nota">Arraste o cartão para mudar de etapa. Clique para abrir a conversa numa janela.</small></div>
@@ -280,14 +302,14 @@ function popConversa(){
   if(!WA.pop || !WA.sel || !WA.conversas.some(c => c.id === WA.sel)) return '';
   return `<div class="wa-pop-fundo" data-act="wa-pop-fechar"><div class="wa-pop" role="dialog" aria-modal="true" aria-label="Conversa">
     <div class="wa-pop-cab"><b>Conversa</b><span><button class="btn" data-act="wa-pop-lista" title="Abrir na tela de conversas">Abrir na tela de conversas</button><button class="btn ic" data-act="wa-pop-fechar" data-x="1" aria-label="Fechar" title="Fechar (Esc)">✕</button></span></div>
-    <section class="wa-chat">${telaChat()}</section></div></div>`;
+    <section class="wa-chat${chatQr()?' qr':''}">${telaChat()}</section></div></div>`;
 }
 const iniciais = n => String(n||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(x => x[0]).join('').toUpperCase() || '?';
 const dataCurta = iso => iso ? new Date(iso).toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'2-digit'}) : '';
-const cartao = c => `<article class="wa-card" draggable="true" data-card="${c.id}" data-act="wa-card" data-id="${c.id}" tabindex="0">
+const cartao = c => `<article class="wa-card${ehQrConta(c.conta_id)?' qr':''}" draggable="true" data-card="${c.id}" data-act="wa-card" data-id="${c.id}" tabindex="0">
   ${(c.etiquetas||[]).length ? `<div class="wa-tgs">${c.etiquetas.slice(0,4).map(n => chip(n)).join('')}${c.etiquetas.length > 4 ? `<span class="wa-tg mais">+${c.etiquetas.length-4}</span>` : ''}</div>` : ''}
   <b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}</b>${chipNum(c.conta_id)}
-  <div class="ctt"><span class="av">${esc(iniciais(nomeConv(c)))}</span><span><small>${c.atendente ? esc(nomeLogin(c.atendente)) : 'Sem atendente'}</small><small>${fone(c.wa_id)}</small></span></div>
+  <div class="ctt"><span class="av">${avatar(c, iniciais(nomeConv(c)))}</span><span><small>${c.atendente ? esc(nomeLogin(c.atendente)) : 'Sem atendente'}</small><small>${fone(c.wa_id)}</small></span></div>
   <div class="rod">${c.criado_em ? `<span title="Entrou em ${dataCurta(c.criado_em)}">📅 ${dataCurta(c.criado_em)}</span>` : ''}<span title="Tempo parado nesta etapa">⏱ ${diasNa(c)}</span>${c.valor_estimado ? `<span class="v">${dinheiro(c.valor_estimado)}</span>` : ''}
     <span class="dir">${c.nao_lidas ? `<i title="Mensagens não lidas">${c.nao_lidas}</i>` : ''}${c.qualificacao ? `<span class="q ${c.qualificacao}" title="Qualificação: ${c.qualificacao === 'qualificado' ? 'qualificado' : 'desqualificado'}">${c.qualificacao === 'qualificado' ? '✓' : '✕'}</span>` : `<span class="q" title="Qualificação: aguardando">○</span>`}<span class="ver" title="Ver conversa">💬</span></span></div></article>`;
 
@@ -301,18 +323,19 @@ function barraFunil(c){
     <small>há ${diasNa(c).replace('hoje','menos de 1 dia')} nesta etapa</small></div>`;
 }
 
-const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}" data-act="wa-abrir" data-id="${c.id}">
-  <span class="av">${esc(nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
+const itemLista = c => `<button class="wa-item${c.id===WA.sel?' sel':''}${ehQrConta(c.conta_id)?' qr':''}" data-act="wa-abrir" data-id="${c.id}">
+  <span class="av">${avatar(c, nomeConv(c).trim().charAt(0).toUpperCase() || '?')}</span>
   <span class="tx"><b>${fixada(c) ? '<span title="Fixada">📌</span> ' : ''}${esc(nomeConv(c))}${(r => r ? ` <span class="wa-rt${vencido(r)?' venc':''}" title="Retorno ${quando(r.quando)}">⏰ ${hora(r.quando)}</span>` : '')(retornosDe(c.id)[0])}${progDe(c.id).some(p => p.status === 'falhou') ? ' <span class="wa-rt venc" title="Mensagem programada não enviada">🕓!</span>' : progDe(c.id).length ? ' <span class="wa-rt" title="Mensagem programada">🕓</span>' : ''}</b><small>${esc(c.ultima_msg_texto || '')}</small>${chipNum(c.conta_id) ? `<small class="wa-dep-l">${chipNum(c.conta_id)}</small>` : ''}${depDe(c) || c.origem ? `<small class="wa-dep-l">${depDe(c) ? `<i style="background:${esc(depDe(c).cor)}"></i>${esc(depDe(c).nome)}` : ''}${c.origem ? ' 📣 anúncio' : ''}</small>` : ''}${(c.etiquetas||[]).length ? `<span class="wa-tgs">${c.etiquetas.slice(0,3).map(n => chip(n)).join('')}${c.etiquetas.length > 3 ? `<span class="wa-tg mais">+${c.etiquetas.length-3}</span>` : ''}</span>` : ''}</span>
   <span class="mt"><small${esperando(c) ? ' class="esp" title="Cliente esperando resposta"' : ''}>${hora(c.ultima_msg_em)}</small>${c.nao_lidas ? `<i>${c.nao_lidas}</i>` : c.atendente ? `<em title="${esc(c.atendente)}">${esc(c.atendente.split('@')[0])}</em>` : ''}</span></button>`;
 
+const chatQr = () => { const c = WA.sel && WA.conversas.find(x => x.id === WA.sel); return !!c && ehQrConta(c.conta_id); };
 function telaChat(){
   const c = WA.conversas.find(x => x.id === WA.sel); if(!c) return '';
   const msgs = WA.msgs[c.id]; const cli = c.cliente_id && st().clientes && st().clientes[c.cliente_id];
   const props = Object.values(st().propostas || {}).filter(p => c.cliente_id && p.clienteId === c.cliente_id);
   const aberta = janelaAberta(c);
   return `<header class="wa-topo">
-      <div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${variosNumeros() ? ' · pelo número ' + esc(rotuloNum(c.conta_id)) : ''}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}${c.protocolo ? ' · Protocolo ' + esc(c.protocolo) : ''}</small></div>
+      <div class="wa-topo-q">${fotoDe(c) && fotoDe(c).url ? `<span class="wa-topo-av">${avatar(c, iniciais(nomeConv(c)))}</span>` : ''}<div><b>${esc(nomeConv(c))}</b><small>${fone(c.wa_id)}${variosNumeros() ? ' · pelo número ' + esc(rotuloNum(c.conta_id)) : ''}${c.nome_contato && cli ? ' · no WhatsApp: ' + esc(c.nome_contato) : ''}${c.protocolo ? ' · Protocolo ' + esc(c.protocolo) : ''}</small></div></div>
       <div class="wa-acoes">
         <button class="btn ic${WA.busca[c.id] != null ? ' on' : ''}" data-act="wa-busca" title="Buscar nesta conversa" aria-label="Buscar nesta conversa">🔍</button>
         ${WA.deps.length ? `<select data-wa-dep aria-label="Departamento"><option value="">Sem departamento</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===c.departamento_id?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
@@ -1289,6 +1312,7 @@ window.WA_ACTS = {
       aviso(`${data.webhook_ligado ? 'Conta ligada ao CRM. ' : 'Atenção: não consegui ligar os avisos da conta ao app (confira o token). '}${data.total} modelos encontrados, ${data.aprovados} aprovados.`, !data.webhook_ligado); redesenha();
     } finally { el.disabled = false; } },
   'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
+  'wa-fconta': el => { WA.fConta = el.dataset.v || ''; redesenha(); },
   'wa-abrir': el => { WA.cad = false; WA.config = false; WA.sug = null; WA.acao = null; abrir(el.dataset.id); },
   'wa-nova': () => { WA.nova = { conta_id: WA.fConta || WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
   // Chamar da ficha do cliente: WA_ACTS['wa-nova-cliente']({dataset:{cli:id, fone:numero}})
@@ -2140,7 +2164,18 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-online{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted,#5a6576)}.wa-online span{display:inline-flex;align-items:center;gap:4px}
 .wa-raio.on{background:var(--accent,#0B7F66);color:var(--accent-ink,#fff)}
 .wa-bolha{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#25d366;color:#fff;font-size:11px;text-align:center}
-.wa-dep-l{display:flex;align-items:center;gap:4px;font-size:11px}.wa-num-l{display:inline-block;font-size:10px;font-weight:600;padding:0 6px;border-radius:999px;background:#e3f6ef;color:#0b7f66;margin-left:4px;vertical-align:middle}.wa-num-l.qr{background:#fff0e6;color:#b85a12}.wa-dep-l i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.wa-abasnum{display:flex;gap:0;margin:0 10px 8px;border:1px solid var(--line,#dce1e9);border-radius:8px;overflow:hidden}
+.wa-abasnum button{flex:1;border:0;background:none;padding:6px 8px;font:inherit;font-size:13px;cursor:pointer;color:inherit;border-right:1px solid var(--line,#dce1e9)}.wa-abasnum button:last-child{border-right:0}
+.wa-abasnum button.on{background:#25d366;color:#fff;font-weight:600}.wa-abasnum button.qr.on{background:#2f80ed}.wa-abasnum button:not(.on).qr{color:#1a5fb4}
+.wa-abasnum i{font-style:normal;background:#fff;color:#128c4b;border-radius:999px;font-size:11px;padding:0 6px;font-weight:700;margin-left:2px}.wa-abasnum button:not(.on) i{background:#25d366;color:#fff}.wa-abasnum button.qr:not(.on) i{background:#2f80ed}.wa-abasnum button.qr.on i{color:#1a5fb4}
+.wa-funil-filtros .wa-abasnum{margin:0;min-width:260px}
+.wa-item .av,.wa-card .av,.wa-topo-av{overflow:hidden}.wa-item .av img,.wa-card .av img,.wa-topo-av img{width:100%;height:100%;object-fit:cover;display:block}
+.wa-topo-q{display:flex;gap:10px;align-items:center;min-width:0}.wa-topo-av{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;background:#25d36633}
+.wa-item.qr .av,.wa-card.qr .av{background:#2f80ed2e;color:#1a5fb4}.wa-item.qr .mt i,.wa-card.qr .dir i{background:#2f80ed}.wa-item.qr .mt small.esp{color:#1a5fb4}.wa-item.qr.sel{background:#e3eefc}
+.wa-card.qr{border-left:3px solid #2f80ed}
+.wa-chat.qr .wa-msgs{background:#e9f1fc}.wa-chat.qr .wa-b.saida{background:#d3e5ff;border-color:#b3d0f7}.wa-chat.qr .wa-topo{border-bottom:2px solid #2f80ed}.wa-chat.qr .wa-topo-av{background:#2f80ed2e}
+.wa-chat.qr .btn.pri{background:#2f80ed;border-color:#2f80ed;color:#fff}
+.wa-dep-l{display:flex;align-items:center;gap:4px;font-size:11px}.wa-num-l{display:inline-block;font-size:10px;font-weight:600;padding:0 6px;border-radius:999px;background:#e3f6ef;color:#0b7f66;margin-left:4px;vertical-align:middle}.wa-num-l.qr{background:#e3eefc;color:#1a5fb4}.wa-dep-l i{width:8px;height:8px;border-radius:2px;display:inline-block}
 .wa-buscabar{display:flex;gap:8px;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line,#dce1e9)}.wa-buscabar input{flex:1}.wa-buscabar small{color:var(--muted,#5a6576);white-space:nowrap}
 .wa-b mark{background:#fde047;color:inherit;border-radius:2px;padding:0 1px}
 .wa-citando{border-left:3px solid var(--accent,#0B7F66)}
