@@ -392,7 +392,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.21</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.22</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -2091,7 +2091,8 @@ function formUsuario(id){ const u = id ? S.usuarios[id] : {tipo:'Funcionário'};
       <label class="f">Região<select name="regiao">${opts(C.regioes, u.regiao||'', '—')}</select></label>
       <label class="f">Loja<select name="loja">${opts(C.lojas, u.loja||'', '—')}</select></label>
       <label class="f">É o vendedor<select name="vendedor">${opts(C.vendedores, u.vendedor||'', '—')}</select></label>
-    </div><p class="muted" style="margin:0;font-size:12.5px">Sem senha aqui: a pessoa entra com a própria conta Claude, quando liberarmos o acesso da equipe.</p>
+    </div>${souMaster() && sb ? `<div class="g4" style="margin-top:8px"><label class="f">Senha<input type="password" name="senhaNova" autocomplete="new-password" placeholder="deixe vazio para não mudar"></label><label class="f">Repita a senha<input type="password" name="senhaRep" autocomplete="new-password"></label></div>
+      <p class="muted" style="margin:0;font-size:12.5px">Só o master vê. Mínimo 8 caracteres. Cria o acesso já confirmado (sem e-mail) ou troca a senha atual; a pessoa entra com o e-mail de login e essa senha.</p>` : `<p class="muted" style="margin:0;font-size:12.5px">A pessoa entra pelo "Primeiro acesso" com o e-mail de login.</p>`}
     <div class="checks" style="flex-direction:column;align-items:flex-start">${ck('master', u.master, 'Este usuário é master')}${ck('todasLojas', u.todasLojas, 'Este usuário pode visualizar todas as lojas e regiões da empresa')}${ck('todosClientes', u.todosClientes, 'Este usuário pode visualizar todos os clientes cadastrados da empresa')}${ck('bloqueado', u.bloqueado, 'Bloquear acesso deste usuário ao sistema')}</div></div>
     <div class="formfoot">${id ? `<button type="button" class="btn danger ${S.armado==='usu'+id?'armed':''}" data-act="excluir-usuario" data-id="${h(id)}" style="margin-right:auto">${S.armado==='usu'+id?'Confirmar exclusão':'Excluir'}</button>` : ''}<button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn pri" type="submit">${id?'Salvar':'Cadastrar'}</button></div>
   </form>`); if(!id) setTimeout(() => { const e = $('#u_nome'); e && e.focus(); }, 30); }
@@ -2104,7 +2105,14 @@ async function salvarUsuario(form){ const fd = new FormData(form); const nome = 
     bTipo:g('bTipo'), bBanco:g('bBanco'), bAgencia:g('bAgencia'), bConta:g('bConta'), bFav:g('bFav'), bFavCpf:dig(g('bFavCpf')),
     login:g('login').toLowerCase(), grupo:g('grupo'), regiao:g('regiao'), loja:g('loja'), vendedor:g('vendedor'), master:!!fd.get('master'), todasLojas:!!fd.get('todasLojas'), todosClientes:!!fd.get('todosClientes'), bloqueado:!!fd.get('bloqueado'),
     criadoEm: ant.criadoEm || new Date().toISOString(), atualizadoEm:new Date().toISOString() });
-  try { await gravar('usuarios', id, u); toast('Usuário salvo.'); fecharDrawer(); } catch(e){} }
+  const senha = String(fd.get('senhaNova')||''); if(senha || fd.get('senhaRep')){ if(senha.length < 8){ toast('A senha precisa ter pelo menos 8 caracteres.', true); return; } if(senha !== String(fd.get('senhaRep')||'')){ toast('As senhas não conferem.', true); return; } if(!u.login){ toast('Informe o e-mail de login para definir a senha.', true); return; } }
+  try { await gravar('usuarios', id, u); } catch(e){ return; }
+  if(senha && sb){ try { const {data, error} = await sb.functions.invoke('usuarios-senha', {body:{login:u.login, senha}});
+      if(error){ let m = error.message; try { const j = await error.context.json(); if(j && j.erro) m = j.erro; } catch(x){} throw new Error(m); } if(data && data.erro) throw new Error(data.erro);
+      toast(data && data.criado ? 'Usuário salvo e acesso criado com a senha definida.' : 'Usuário salvo e senha trocada.'); }
+    catch(e){ toast('Usuário salvo, mas a senha não foi definida: ' + e.message, true); fecharDrawer(); return; } }
+  else toast('Usuário salvo.');
+  fecharDrawer(); }
 function empGrupos(){ const C = cad(); const gs = C.gruposAcesso || []; const usados = {}; usuArr().forEach(u => { if(u.grupo) usados[u.grupo] = (usados[u.grupo]||0)+1; });
   return `<div class="head"><div><h1>Grupos de acesso</h1><p>Cada grupo define em quais dias e horários entra no sistema e o que pode ver, criar, editar e excluir em cada tela.</p></div><div class="actions"><button class="btn pri" data-act="novo-grupo">+ Novo</button></div></div>
   <div class="tablewrap"><table><thead><tr><th>ID</th><th>Nome</th><th>Abreviação</th><th>Descrição</th><th>Horário (seg a sex)</th><th class="r">Telas liberadas</th><th class="r">Usuários</th></tr></thead><tbody>
