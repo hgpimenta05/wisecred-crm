@@ -425,9 +425,9 @@ function telaChat(){
       ${barraSeq(c.id)}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
-      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}${WA.temFig ? `<button class="btn wa-raio${WA.acao === 'figurinhas' ? ' on' : ''}" data-act="wa-acao" data-v="${WA.acao === 'figurinhas' ? '' : 'figurinhas'}" title="Figurinhas da equipe" aria-label="Figurinhas">😀</button>` : ''}
+      ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
-      <button class="btn wa-raio${WA.emoji ? ' on' : ''}" data-act="wa-emoji" title="Emojis" aria-label="Emojis">😊</button>
+      <button class="btn wa-raio wa-bt-emoji${WA.emoji ? ' on' : ''}" data-act="wa-emoji" title="${WA.temFig ? 'Emojis e figurinhas' : 'Emojis'}" aria-label="${WA.temFig ? 'Emojis e figurinhas' : 'Emojis'}"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 3.6 17.25L21 14.85A9 9 0 0 0 12 3z"/><path d="M15.6 20.25V17.4a2.55 2.55 0 0 1 2.55-2.55H21"/><path d="M8.2 13.6c.9 1.3 2.2 2 3.8 2"/><circle cx="9" cy="9.6" r="1"/><circle cx="15" cy="9.6" r="1"/></svg></button>
       ${WA.temCfg ? `<button class="btn wa-raio" data-act="wa-acao" data-v="contato" title="Enviar contato" aria-label="Enviar contato">👤</button><button class="btn wa-raio" data-act="wa-acao" data-v="botoes" title="Mensagem com botões" aria-label="Mensagem com botões">☰</button>` : ''}
       <button class="btn wa-raio" data-act="wa-ia-sugerir" title="Sugerir resposta com IA (você revisa antes de enviar)" aria-label="Sugerir resposta com IA"${WA.ia.sugerindo ? ' disabled' : ''}>${WA.ia.sugerindo ? '…' : '✨'}</button>
       <textarea rows="2" placeholder="Escreva a mensagem. Digite / para mensagens rápidas. Enter envia, Shift+Enter quebra linha" data-wa-txt>${esc(WA.rascunho[c.id]||'')}</textarea>
@@ -1644,7 +1644,10 @@ function telaRecados(){
 /* ---------- emoji, reagir, responder, encaminhar, contato, botões ---------- */
 const EMOJIS = '😀 😃 😄 😁 😊 🙂 😉 😍 🥰 😘 😅 😂 🤣 😇 🤗 🤔 😐 😕 😢 😭 😡 🙏 👍 👎 👏 🙌 💪 👊 🤝 👋 ✌️ 👌 ☝️ 👉 👀 ❤️ 💚 💙 💛 🧡 💜 ✅ ❌ ⚠️ ❗ ❓ ⭐ 🔥 🎉 🎁 💰 💵 💳 🏦 📄 📎 📷 📞 📲 ⏰ 📅 🕗 🏠 🚗 ✍️'.split(' ');
 const REACOES = ['👍','❤️','😂','😮','😢','🙏'];
-const painelEmoji = () => WA.emoji ? `<div class="wa-emojis" role="listbox">${EMOJIS.map(e => `<button type="button" data-act="wa-emoji-por" data-v="${e}">${e}</button>`).join('')}</div>` : '';
+// Um botão só, igual ao WhatsApp: abre com as abas Emojis e Figurinhas
+const painelEmoji = () => { if(!WA.emoji) return ''; const fig = WA.temFig && WA.emojiAba === 'fig';
+  const abas = WA.temFig ? `<div class="wa-emo-abas" role="tablist"><button role="tab" class="${fig ? '' : 'on'}" aria-selected="${!fig}" data-act="wa-emoji-aba" data-v="emoji">😊 Emojis</button><button role="tab" class="${fig ? 'on' : ''}" aria-selected="${fig}" data-act="wa-emoji-aba" data-v="fig">Figurinhas</button></div>` : '';
+  return abas + (fig ? painelFigurinhas(true) : `<div class="wa-emojis" role="listbox">${EMOJIS.map(e => `<button type="button" data-act="wa-emoji-por" data-v="${e}">${e}</button>`).join('')}</div>`); };
 const reacoesDe = id => { const m = {}; (WA.msgs[id]||[]).filter(x => x.tipo === 'reaction' && x.responde_a && x.texto).forEach(x => { (m[x.responde_a] = m[x.responde_a] || []).push(x); }); return m; };
 const porWamid = (id, w) => w ? (WA.msgs[id]||[]).find(x => x.wamid === w) : null;
 const resumoMsg = m => !m ? 'mensagem' : m.midia && m.midia.nome ? '📎 ' + m.midia.nome : (textoMsg(m) || '').slice(0, 120) || ({ image:'📷 Imagem', audio:'🎤 Áudio', video:'🎬 Vídeo', document:'📄 Documento' })[m.tipo] || 'mensagem';
@@ -1696,12 +1699,12 @@ function painelCliente(c){
     <div class="wa-acoes">${typeof gravar === 'function' ? `<button class="btn" data-act="wa-acao" data-v="dados">+ Cadastrar cliente novo</button>` : ''}<button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
 }
 // Figurinhas salvas pela equipe (todo mundo vê; clique envia)
-function painelFigurinhas(){
+function painelFigurinhas(junto){
   const fs = WA.figurinhas || [];
   requestAnimationFrame(carregarImgs);
   return `<div class="wa-painel"><b>Figurinhas da equipe</b><small>Clique para enviar. Para salvar uma nova, escolha uma imagem (ela vira figurinha quadrada) ou use ⭐ numa figurinha que o cliente mandou.</small>
     <div class="wa-figs">${fs.map(f => `<span class="wa-fig"><button data-act="wa-fig-enviar" data-id="${f.id}" title="${esc(f.nome || 'Enviar figurinha')}"${WA.enviando ? ' disabled' : ''}><img data-wa-img="${esc(f.caminho)}" src="${esc(WA.urls[f.caminho]||'')}" alt="${esc(f.nome||'figurinha')}"></button>${f.criado_por === eu() || podeEquipe() ? `<button class="wa-fig-x" data-act="wa-fig-apagar" data-id="${f.id}" title="Apagar figurinha" aria-label="Apagar figurinha">×</button>` : ''}</span>`).join('') || '<small>Nenhuma figurinha salva ainda.</small>'}</div>
-    <div class="wa-acoes"><label class="btn">+ Nova figurinha<input type="file" accept="image/*" data-wa-fig-nova hidden></label><button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
+    <div class="wa-acoes"><label class="btn">+ Nova figurinha<input type="file" accept="image/*" data-wa-fig-nova hidden></label><button class="btn" data-act="${junto ? 'wa-emoji' : 'wa-acao'}" data-v="">Fechar</button></div></div>`;
 }
 // Qualquer imagem vira WebP 512x512 (transparente nas bordas), como o WhatsApp exige; tenta caber em 100 KB
 async function paraFigurinha(blob){
@@ -1947,7 +1950,8 @@ const ACTS_MAIS = {
     if(WA.som) bip(); aviso(WA.som ? 'Avisos de mensagem nova ligados.' : 'Avisos desligados.'); redesenha(); },
   'wa-meu-status': el => { WA.meuStatus = el.dataset.v; try { localStorage.setItem('wa-status', WA.meuStatus); } catch(_){}
     sb.rpc('wa_presenca_marcar', { p_status: WA.meuStatus }).then(r => { if(r.error) aviso(r.error.message, true); }); redesenha(); },
-  'wa-emoji': () => { WA.emoji = !WA.emoji; redesenha(); },
+  'wa-emoji': () => { WA.emoji = !WA.emoji; if(WA.acao === 'figurinhas') WA.acao = null; redesenha(); },
+  'wa-emoji-aba': el => { WA.emojiAba = el.dataset.v; redesenha(); },
   'wa-emoji-por': el => { inserirNoTexto(el.dataset.v); },
   'wa-reagir': el => { WA.reagir = WA.reagir === el.dataset.id ? null : el.dataset.id; redesenha(); },
   'wa-reagir-com': async el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === WA.reagir); WA.reagir = null; redesenha(); if(!m) return;
@@ -2327,6 +2331,8 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-b-acts button,.wa-reagir button,.wa-emojis button{border:0;background:none;cursor:pointer;font-size:15px;padding:2px 4px;border-radius:6px;color:inherit}
 .wa-b-acts button:hover,.wa-reagir button:hover,.wa-emojis button:hover{background:var(--surface-2,#f0f2f5)}
 .wa-reagir{display:flex;gap:2px;margin-top:4px;background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:999px;padding:2px 6px;width:max-content}
+.wa-bt-emoji svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}.wa-bt-emoji circle{fill:currentColor;stroke:none}
+.wa-emo-abas{display:flex;gap:4px;margin:0 0 6px}.wa-emo-abas button{border:1px solid var(--line,#dce1e9);background:var(--surface,#fff);border-radius:16px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}.wa-emo-abas button.on{background:var(--accent,#0B7F66);border-color:var(--accent,#0B7F66);color:#fff}
 .wa-emojis{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:2px;max-height:160px;overflow:auto;padding:6px;border:1px solid var(--line,#dce1e9);border-radius:8px;margin:0 0 6px;background:var(--surface,#fff)}
 .wa-enc{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto}.wa-enc .btn{text-align:left;justify-content:flex-start}
 .wa-cop{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}.wa-cop .btn{font-size:12px;padding:3px 9px}
