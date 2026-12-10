@@ -402,7 +402,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
     <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.31</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.32</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -586,8 +586,15 @@ function telaLogin(aviso, modo){ modo = modo || 'entrar'; const ov = $('#login')
       telaLogin(/invalid login/i.test(m) ? 'E-mail ou senha incorretos.' : /not confirmed/i.test(m) ? 'Confirme seu e-mail pelo link que enviamos antes de entrar.' : /already registered/i.test(m) ? 'Este e-mail já tem acesso. Use “Esqueci minha senha” se não lembrar.' : /password/i.test(m) ? 'A senha precisa ter pelo menos 8 caracteres.' : 'Não consegui completar agora. Tente de novo em instantes.', modo); } };
   const f = ov.querySelector('input'); f && f.focus(); }
 async function entrarSupabase(session){ S.sessao = session; S.meLogin = (session.user.email || '').toLowerCase(); S.meId = S.meLogin;
-  const {data:u, error} = await sb.rpc('meu_usuario');
-  if(error || !u){ await sb.auth.signOut({scope:'local'}); S.meLogin = ''; telaLogin('Seu e-mail ainda não está liberado, ou seu acesso foi bloqueado. Peça ao master para cadastrar você em Empresa › Usuários.'); return false; }
+  let u = null, error = null;
+  // Banco fora do ar ou lento: não é falta de cadastro. Mostra "sem conexão" e tenta de novo sozinho, sem sair do login.
+  for(let tent = 0; ; tent++){
+    try { ({data:u, error} = await sb.rpc('meu_usuario')); } catch(e){ error = e; }
+    if(!error){ if(S.semConexao){ S.semConexao = false; } break; }
+    S.semConexao = true; render();
+    await new Promise(ok => setTimeout(ok, Math.min(30000, 3000 * (tent + 1))));
+  }
+  if(!u){ await sb.auth.signOut({scope:'local'}); S.meLogin = ''; telaLogin('Seu e-mail ainda não está liberado, ou seu acesso foi bloqueado. Peça ao master para cadastrar você em Empresa › Usuários.'); return false; }
   S.empresaId = u._empresa; S.meNome = u.nome || S.meLogin;
   try { const {data:emp} = await sb.from('empresas').select('id,nome,marca').eq('id', S.empresaId).maybeSingle(); if(emp){ S.marca = Object.assign({}, emp.marca || {}); S.empresaNome = emp.nome; aplicarMarca(); } } catch(e){}
   setTimeout(waIniciarAviso, 800);
@@ -711,12 +718,13 @@ function render(){
   if(arraste && arraste.ativo){ renderPendente = true; return; }
   const ae = document.activeElement; const foco = ae && ae.id && $('#main').contains(ae) ? {id:ae.id, s:ae.selectionStart, e:ae.selectionEnd} : null;
   document.querySelectorAll('#navlist a').forEach(a => { a.classList.toggle('on', a.dataset.r===rota); a.hidden = !pode(ROTA_MOD[a.dataset.r]||a.dataset.r, 'ver') || (a.dataset.r==='conversas' && !window.vConversas); });
-  $('#conn').innerHTML = S.modo==='db' ? '<span class="dot"></span>Dados salvos na nuvem' : S.modo==='local' ? '<span class="dot local"></span>Modo demonstração' : '<span class="dot local"></span>Conectando…';
+  $('#conn').innerHTML = S.semConexao ? '<span class="dot local"></span>Sem conexão com o servidor' : S.modo==='db' ? '<span class="dot"></span>Dados salvos na nuvem' : S.modo==='local' ? '<span class="dot local"></span>Modo demonstração' : '<span class="dot local"></span>Conectando…';
   requestAnimationFrame(() => { ajustarSub(); waPintarAviso(); });
   let html = topbar();
   if(S.modo==='local') html += `<div class="banner">Modo demonstração: abra o sistema pelo link do Claude para salvar na nuvem. Aqui os dados ficam só neste navegador.</div>`;
   if(S.aviso) html += `<div class="banner">${h(S.aviso)}</div>`;
-  if(!pode(ROTA_MOD[rota]||rota, 'ver')){ const u = meuUsuario(); html += `<div class="panel"><div class="body empty">${u && u.semCadastro ? 'Seu e-mail ainda não está cadastrado como usuário. Peça ao master para cadastrar você em Empresa › Usuários.' : u && u.bloqueado ? 'Seu acesso está bloqueado. Fale com o master.' : 'Seu grupo de acesso não permite ver esta tela, ou está fora do horário liberado.'}</div></div>`; }
+  if(S.modo!=='db' && S.modo!=='local' && S.meLogin) html += `<div class="panel"><div class="body empty">${S.semConexao ? 'Sem conexão com o servidor. Tentando de novo…' : 'Conectando ao servidor…'}</div></div>`;
+  else if(!pode(ROTA_MOD[rota]||rota, 'ver')){ const u = meuUsuario(); html += `<div class="panel"><div class="body empty">${u && u.semCadastro ? 'Seu e-mail ainda não está cadastrado como usuário. Peça ao master para cadastrar você em Empresa › Usuários.' : u && u.bloqueado ? 'Seu acesso está bloqueado. Fale com o master.' : 'Seu grupo de acesso não permite ver esta tela, ou está fora do horário liberado.'}</div></div>`; }
   else html += ({conversas: () => window.vConversas ? window.vConversas() : '<div class="panel"><div class="body empty">A central de conversas do WhatsApp ainda não está ligada nesta versão.</div></div>', alertas:vAlertas, painel:vPainel, clientes:vClientes, propostas:vPropostas, esteira:vEsteira, atendimento:vAtendimento, relatorios:vRelatorios, comissao:vComissao, financeiro:vFinanceiro, admin:vAdmin, empresa:vEmpresa})[rota]();
   // Áudio tocando (ou pausado no meio) não pode ser recriado: a tela redesenha a cada aviso e cortava o áudio no começo
   const audios = [...$('#main').querySelectorAll('audio[data-wa-img]')].filter(a => !a.paused || a.currentTime > 0);
