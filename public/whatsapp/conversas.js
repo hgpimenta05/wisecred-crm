@@ -1644,10 +1644,48 @@ function telaRecados(){
 /* ---------- emoji, reagir, responder, encaminhar, contato, botões ---------- */
 const EMOJIS = '😀 😃 😄 😁 😊 🙂 😉 😍 🥰 😘 😅 😂 🤣 😇 🤗 🤔 😐 😕 😢 😭 😡 🙏 👍 👎 👏 🙌 💪 👊 🤝 👋 ✌️ 👌 ☝️ 👉 👀 ❤️ 💚 💙 💛 🧡 💜 ✅ ❌ ⚠️ ❗ ❓ ⭐ 🔥 🎉 🎁 💰 💵 💳 🏦 📄 📎 📷 📞 📲 ⏰ 📅 🕗 🏠 🚗 ✍️'.split(' ');
 const REACOES = ['👍','❤️','😂','😮','😢','🙏'];
-// Um botão só, igual ao WhatsApp: abre com as abas Emojis e Figurinhas
+// Janela de emojis e figurinhas, no formato do WhatsApp Web: categorias no topo, busca, Recentes, emojis maiores
+const EMO_CAT = [
+  ['rec', 'Recentes', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', ''],
+  ['smi', 'Smileys e pessoas', '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01"/>',
+    '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😮‍💨 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🥵 🥶 🥴 😵 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💋 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💯 💢 💥 💫 💦 💨 💬 💭 💤 👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🧠 👀 👁️ 👄 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🙇 🤦 🤷 🧑‍💼 👨‍💼 👩‍💼 🧑‍⚕️ 👮 🕵️ 💂 👷 🤴 👸 👰 🤵 🤰 🎅 🤶 🦸 🧙 🧚 💆 💇 🚶 🏃 💃 🕺 👯 🧘 👪 👫 👬 👭 💏 💑 🗣️ 👤 👥'],
+  ['ani', 'Animais e natureza', '<path d="M6 11a2 2 0 1 0 0-.01M10 7a2 2 0 1 0 0-.01M14 7a2 2 0 1 0 0-.01M18 11a2 2 0 1 0 0-.01"/><path d="M8 18c0-3 2-5 4-5s4 2 4 5c0 1.5-2 2-4 1-2 1-4 .5-4-1z"/>',
+    '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦛 🦏 🐪 🦒 🦘 🐃 🐄 🐎 🐖 🐏 🐑 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🦚 🦜 🕊️ 🐇 🦝 🦨 🦡 🐿️ 🦔 🐾 🌵 🎄 🌲 🌳 🌴 🌱 🌿 ☘️ 🍀 🍃 🍂 🍁 🍄 🌾 💐 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌛 🌚 🌕 🌙 🌎 🪐 💫 ⭐ 🌟 ✨ ⚡ ☄️ 💥 🔥 🌪️ 🌈 ☀️ 🌤️ ⛅ 🌥️ ☁️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 💨 💧 💦 ☔ 🌊'],
+  ['com', 'Comidas e bebidas', '<path d="M5 10h12v4a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16M9 4v3M12 3v4"/>',
+    '🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🥙 🧆 🌮 🌯 🥗 🥘 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🥠 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 ☕ 🍵 🧃 🥤 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾 🧊 🥄 🍴 🍽️'],
+  ['ati', 'Atividades', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.5 3.5 3.5 9.3 0 12.8M18.4 5.6c-3.5 3.5-3.5 9.3 0 12.8"/>',
+    '⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🏓 🏸 🏒 🏑 🥍 🏏 🥅 ⛳ 🏹 🎣 🥊 🥋 🎽 🛹 ⛸️ 🥌 🎿 ⛷️ 🏂 🏋️ 🤼 🤸 ⛹️ 🤺 🤾 🏌️ 🏇 🧘 🏄 🏊 🤽 🚣 🧗 🚵 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🎗️ 🎫 🎟️ 🎪 🤹 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁 🎀 🎄 🎃 🎆 🎇'],
+  ['via', 'Viagens e lugares', '<path d="M5 16V9l2-4h10l2 4v7"/><path d="M3 16h18v3H3zM7 19v2M17 19v2M5 11h14"/>',
+    '🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚟 🚃 🚋 🚞 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 💺 🚁 🚀 🛸 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ ⛽ 🚧 🚦 🚥 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🏕️ ⛺ 🏠 🏡 🏘️ 🏚️ 🏗️ 🏭 🏢 🏬 🏣 🏤 🏥 🏦 🏨 🏪 🏫 🏩 💒 🏛️ ⛪ 🕌 🕍 🌅 🌄 🌠 🎇 🎆 🌇 🌆 🏙️ 🌃 🌌 🌉 🌁'],
+  ['obj', 'Objetos', '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/>',
+    '⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💽 💾 💿 📀 📷 📸 📹 🎥 📞 ☎️ 📟 📠 📺 📻 🎙️ ⏰ ⏱️ ⏲️ 🕰️ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 🧯 💸 💵 💴 💶 💷 🪙 💰 💳 🧾 💎 ⚖️ 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🔩 ⚙️ 🧱 ⛓️ 🧲 🔫 💣 🔪 🗡️ ⚔️ 🛡️ 🔮 💈 💊 💉 🩸 🧬 🌡️ 🧹 🧺 🧻 🚽 🚿 🛁 🧼 🔑 🗝️ 🚪 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 🎁 🎈 🎏 🎀 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 📪 📫 📬 📭 📮 📜 📃 📄 📑 🧾 📊 📈 📉 🗒️ 🗓️ 📆 📅 🗑️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 🗂️ 🗞️ 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇️ 📐 📏 🧮 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓'],
+  ['sim', 'Símbolos', '<path d="M5 5l6 6M11 5l-6 6M14 8h6M17 5v6M5 16h6M5 19h6M14 14l6 6M20 14l-6 6"/>',
+    '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 ☮️ ✝️ ☪️ 🕉️ ☸️ ✡️ 🔯 ☯️ ☦️ 🛐 ⛎ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ 🆔 ⚛️ 🉑 ☢️ ☣️ 📴 📳 🈶 🆚 💮 🉐 ㊙️ ㊗️ 🅰️ 🅱️ 🆎 🆑 🅾️ 🆘 ❌ ⭕ 🛑 ⛔ 📛 🚫 💯 💢 ♨️ 🚷 🚯 🚳 🚱 🔞 📵 🚭 ❗ ❕ ❓ ❔ ‼️ ⁉️ 🔅 🔆 〽️ ⚠️ 🚸 🔱 ⚜️ 🔰 ♻️ ✅ 🈯 💹 ❇️ ✳️ ❎ 🌐 💠 Ⓜ️ 🌀 💤 🏧 🚾 ♿ 🅿️ 🛗 🚹 🚺 🚼 🚻 🚮 🎦 📶 🈁 🔣 ℹ️ 🔤 🔡 🔠 🆖 🆗 🆙 🆒 🆕 🆓 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔢 #️⃣ *️⃣ ▶️ ⏸️ ⏯️ ⏹️ ⏺️ ⏭️ ⏮️ ⏩ ⏪ ⏫ ⏬ ◀️ 🔼 🔽 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ ↙️ ↖️ ↕️ ↔️ ↪️ ↩️ ⤴️ ⤵️ 🔀 🔁 🔂 🔄 🔃 🎵 🎶 ➕ ➖ ➗ ✖️ 💲 💱 ™️ ©️ ®️ 〰️ ➰ ➿ 🔚 🔙 🔛 🔝 🔜 ✔️ ☑️ 🔘 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 🔳 🔲 ▪️ ▫️ ◾ ◽ ◼️ ◻️ 🟥 🟧 🟨 🟩 🟦 🟪 ⬛ ⬜ 🟫 🔈 🔇 🔉 🔊 🔔 🔕 📣 📢 💬 💭 🗯️ ♠️ ♣️ ♥️ ♦️ 🃏 🎴 🀄 🕐 🕑 🕒 🕓 🕔 🕕 🕖 🕗 🕘 🕙 🕚 🕛'],
+  ['ban', 'Bandeiras', '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+    '🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🇧🇷 🇵🇹 🇦🇷 🇺🇾 🇵🇾 🇨🇱 🇧🇴 🇵🇪 🇨🇴 🇻🇪 🇲🇽 🇺🇸 🇨🇦 🇬🇧 🇪🇸 🇫🇷 🇮🇹 🇩🇪 🇳🇱 🇧🇪 🇨🇭 🇯🇵 🇨🇳 🇰🇷 🇮🇳 🇦🇴 🇲🇿 🇿🇦 🇮🇱 🇦🇺 🇪🇺 🇺🇳'],
+];
+// Palavras para a busca (português)
+const EMO_PAL = {'😀':'feliz sorriso','😃':'feliz sorriso','😄':'feliz sorriso','😁':'sorriso dentes','😆':'risada rindo','😅':'suor ufa','🤣':'rindo risada kkk','😂':'rindo chorando risada kkk','🙂':'sorriso','😉':'piscada','😊':'feliz corado','😇':'anjo','🥰':'amor apaixonado','😍':'amor apaixonado olhos coração','🤩':'estrela uau','😘':'beijo','😋':'delicia gostoso','😜':'brincadeira lingua','🤑':'dinheiro','🤗':'abraço','🤭':'ops','🤫':'silencio','🤔':'pensando duvida','😐':'serio neutro','😏':'malicia','😒':'chateado','🙄':'revirando olhos','😬':'nervoso','😌':'aliviado','😔':'triste pensativo','😴':'dormindo sono','😷':'doente mascara','🤒':'doente febre','🤢':'enjoado','🥵':'calor','🥶':'frio','🤯':'cabeça explodindo chocado','🥳':'festa aniversario','😎':'legal oculos','🤓':'nerd','😕':'confuso','😟':'preocupado','😮':'surpreso uau','😳':'vergonha','🥺':'por favor pidão','😢':'triste chorando','😭':'chorando muito triste','😱':'medo grito','😞':'decepcionado','😩':'cansado','😤':'bravo','😡':'raiva bravo','🤬':'xingando raiva','👋':'tchau oi aceno','👌':'ok perfeito','✌️':'paz vitoria','🤞':'sorte dedos cruzados','👉':'apontar direita','👇':'baixo','☝️':'atenção um','👍':'joinha legal positivo ok','👎':'negativo ruim','👏':'palmas parabens','🙌':'aleluia comemorar','🤝':'acordo aperto de mão negocio','🙏':'por favor obrigado reza amém','💪':'força forte','👀':'olhos olhando','❤️':'coração amor vermelho','💔':'coração partido','💯':'cem perfeito','🔥':'fogo top','🎉':'festa parabens comemoração','🎂':'bolo aniversario','🎁':'presente','💰':'dinheiro saco','💵':'dinheiro nota','💸':'dinheiro voando gasto','💳':'cartão credito','🏦':'banco','📄':'documento','📎':'anexo clipe','📷':'foto camera','📞':'telefone ligar','📲':'celular','⏰':'despertador hora','📅':'calendario data','✅':'certo ok feito','❌':'errado não','⚠️':'atenção aviso','❗':'importante exclamação','❓':'pergunta duvida','⭐':'estrela','✨':'brilho','🏠':'casa','🚗':'carro','✍️':'escrevendo assinar','🤦':'facepalm','🤷':'sei lá','☕':'cafe','🍺':'cerveja','🇧🇷':'brasil','📝':'anotar escrever','🔒':'cadeado seguro','🔑':'chave','📈':'grafico subindo','📊':'grafico','🕗':'relogio hora','👶':'bebê','👴':'idoso avô','👵':'idosa avó','💼':'trabalho'};
+const emoRecentes = () => { try { return JSON.parse(localStorage.getItem('wa-emo-rec') || '[]'); } catch(_){ return []; } };
+const emoGuardar = e => { try { localStorage.setItem('wa-emo-rec', JSON.stringify([e, ...emoRecentes().filter(x => x !== e)].slice(0, 36))); } catch(_){} };
+const emoBotoes = l => l.map(e => `<button type="button" data-act="wa-emoji-por" data-v="${e}" title="${esc(EMO_PAL[e] || '')}">${e}</button>`).join('');
+function emoGrade(q){
+  q = semAcento((q || '').trim().toLowerCase());
+  if(q){ const vistos = new Set(), l = []; EMO_CAT.slice(1).forEach(c => c[3].split(' ').forEach(e => { if(!vistos.has(e) && (semAcento(EMO_PAL[e] || '').includes(q) || semAcento(c[1].toLowerCase()).includes(q))){ vistos.add(e); l.push(e); } }));
+    return l.length ? `<div class="wa-emo-g">${emoBotoes(l)}</div>` : '<p class="wa-nota" style="padding:12px">Nenhum emoji encontrado.</p>'; }
+  const rec = emoRecentes();
+  return EMO_CAT.map(([k, t, , l]) => { const lista = k === 'rec' ? rec : l.split(' '); if(!lista.length) return '';
+    return `<h4 id="wa-emo-${k}">${t}</h4><div class="wa-emo-g">${emoBotoes(lista)}</div>`; }).join('');
+}
 const painelEmoji = () => { if(!WA.emoji) return ''; const fig = WA.temFig && WA.emojiAba === 'fig';
-  const abas = WA.temFig ? `<div class="wa-emo-abas" role="tablist"><button role="tab" class="${fig ? '' : 'on'}" aria-selected="${!fig}" data-act="wa-emoji-aba" data-v="emoji">😊 Emojis</button><button role="tab" class="${fig ? 'on' : ''}" aria-selected="${fig}" data-act="wa-emoji-aba" data-v="fig">Figurinhas</button></div>` : '';
-  return abas + (fig ? painelFigurinhas(true) : `<div class="wa-emojis" role="listbox">${EMOJIS.map(e => `<button type="button" data-act="wa-emoji-por" data-v="${e}">${e}</button>`).join('')}</div>`); };
+  const rodape = WA.temFig ? `<div class="wa-emo-rod" role="tablist"><button role="tab" class="${fig ? '' : 'on'}" aria-selected="${!fig}" data-act="wa-emoji-aba" data-v="emoji" title="Emojis">😊</button><button role="tab" class="${fig ? 'on' : ''}" aria-selected="${fig}" data-act="wa-emoji-aba" data-v="fig" title="Figurinhas"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 3.6 17.25L21 14.85A9 9 0 0 0 12 3z"/><path d="M15.6 20.25V17.4a2.55 2.55 0 0 1 2.55-2.55H21"/></svg></button></div>` : '';
+  if(fig){ const fs = WA.figurinhas || []; requestAnimationFrame(carregarImgs);
+    return `<div class="wa-emo-pop fig" role="dialog" aria-label="Figurinhas"><div class="wa-emo-topo"><b>Figurinhas da equipe</b><button class="lnk" data-act="wa-emoji" aria-label="Fechar">✕</button></div>
+      <div class="wa-emo-corpo"><div class="wa-figs2"><label class="wa-fig-nova" title="Salvar uma imagem como figurinha"><span>+</span><small>Nova figurinha</small><input type="file" accept="image/*" data-wa-fig-nova hidden></label>${fs.map(f => `<span class="wa-fig"><button data-act="wa-fig-enviar" data-id="${f.id}" title="${esc(f.nome || 'Enviar figurinha')}"${WA.enviando ? ' disabled' : ''}><img data-wa-img="${esc(f.caminho)}" src="${esc(WA.urls[f.caminho]||'')}" alt="${esc(f.nome||'figurinha')}"></button>${f.criado_por === eu() || podeEquipe() ? `<button class="wa-fig-x" data-act="wa-fig-apagar" data-id="${f.id}" aria-label="Apagar figurinha" title="Apagar">×</button>` : ''}</span>`).join('')}</div>
+      ${fs.length ? '' : '<p class="wa-nota" style="padding:8px 4px">Nenhuma figurinha salva ainda. Use "+ Nova figurinha" ou a ⭐ numa figurinha que o cliente mandou.</p>'}</div>${rodape}</div>`; }
+  return `<div class="wa-emo-pop" role="dialog" aria-label="Emojis"><nav class="wa-emo-cats">${EMO_CAT.map(([k, t, ic]) => `<button type="button" data-act="wa-emo-cat" data-v="${k}" title="${t}" aria-label="${t}"><svg viewBox="0 0 24 24">${ic}</svg></button>`).join('')}</nav>
+    <div class="wa-emo-busca"><input type="search" id="wa-emo-q" data-wa-emo-q placeholder="Pesquisar emoji" value="${esc(WA.emoQ || '')}" autocomplete="off"></div>
+    <div class="wa-emo-corpo" data-wa-emo-corpo>${emoGrade(WA.emoQ)}</div>${rodape}</div>`; };
 const reacoesDe = id => { const m = {}; (WA.msgs[id]||[]).filter(x => x.tipo === 'reaction' && x.responde_a && x.texto).forEach(x => { (m[x.responde_a] = m[x.responde_a] || []).push(x); }); return m; };
 const porWamid = (id, w) => w ? (WA.msgs[id]||[]).find(x => x.wamid === w) : null;
 const resumoMsg = m => !m ? 'mensagem' : m.midia && m.midia.nome ? '📎 ' + m.midia.nome : (textoMsg(m) || '').slice(0, 120) || ({ image:'📷 Imagem', audio:'🎤 Áudio', video:'🎬 Vídeo', document:'📄 Documento' })[m.tipo] || 'mensagem';
@@ -1952,7 +1990,9 @@ const ACTS_MAIS = {
     sb.rpc('wa_presenca_marcar', { p_status: WA.meuStatus }).then(r => { if(r.error) aviso(r.error.message, true); }); redesenha(); },
   'wa-emoji': () => { WA.emoji = !WA.emoji; if(WA.acao === 'figurinhas') WA.acao = null; redesenha(); },
   'wa-emoji-aba': el => { WA.emojiAba = el.dataset.v; redesenha(); },
-  'wa-emoji-por': el => { inserirNoTexto(el.dataset.v); },
+  'wa-emoji-por': el => { emoGuardar(el.dataset.v); inserirNoTexto(el.dataset.v); },
+  'wa-emo-cat': el => { WA.emoQ = ''; const q = document.querySelector('[data-wa-emo-q]'); const corpo = document.querySelector('[data-wa-emo-corpo]'); if(!corpo) return;
+    if(q && q.value){ q.value = ''; corpo.innerHTML = emoGrade(''); } const h = document.getElementById('wa-emo-' + el.dataset.v); corpo.scrollTop = h ? h.offsetTop - corpo.offsetTop : 0; },
   'wa-reagir': el => { WA.reagir = WA.reagir === el.dataset.id ? null : el.dataset.id; redesenha(); },
   'wa-reagir-com': async el => { const m = (WA.msgs[WA.sel]||[]).find(x => x.id === WA.reagir); WA.reagir = null; redesenha(); if(!m) return;
     if(!m.wamid) return aviso('Esta mensagem ainda não tem confirmação da Meta. Tente daqui a pouco.', true);
@@ -2082,6 +2122,7 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value;
   else if(t.matches('[data-wa-ntexto]')) WA.nova.texto = t.value;
   else if(t.matches('[data-wa-evo]')) WA.evo[t.dataset.waEvo] = t.value;
+  else if(t.matches('[data-wa-emo-q]')){ WA.emoQ = t.value; const c = document.querySelector('[data-wa-emo-corpo]'); if(c){ c.innerHTML = emoGrade(t.value); c.scrollTop = 0; } }
   else if(t.matches('[data-wa-seq-t]')) garantirEd(t.dataset.k).itens[+t.dataset.waSeqT].texto = t.value;
   else if(t.matches('.wa-rp [name=atalho], .wa-rp [name=texto], .wa-rp [name=dono]')){ const box = t.closest('.wa-rp'); garantirEd(box.dataset.id || 'novo')[t.name] = t.value; } });
 document.addEventListener('change', async ev => { const t = ev.target;
@@ -2181,7 +2222,17 @@ html.modo-wa .wa-acts{display:none}html.modo-wa .wa{height:calc(100vh - 96px)}
 .wa-b.falhou{border-color:var(--bad,#b8322b)}
 .wa-b p{margin:0;white-space:normal;overflow-wrap:anywhere}.wa-b .h{display:block;text-align:right;font-size:11px;opacity:.7;margin-top:2px}
 .wa-b .tag{display:block;font-size:11px;opacity:.7}.wa-b .erro{display:block;color:var(--bad,#b8322b);font-size:12px}
-.wa-rodape{border-top:1px solid var(--line,#dce1e9);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.wa-rodape{border-top:1px solid var(--line,#dce1e9);padding:10px 14px;display:flex;flex-direction:column;gap:8px;position:relative}
+.wa-emo-pop{position:absolute;bottom:calc(100% - 4px);left:12px;z-index:30;width:min(560px,calc(100% - 24px));height:min(440px,62vh);display:flex;flex-direction:column;background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:16px;box-shadow:0 10px 32px rgba(0,0,0,.22);overflow:hidden}
+.wa-emo-cats{display:flex;justify-content:space-between;padding:8px 12px 0;border-bottom:1px solid var(--line,#dce1e9)}.wa-emo-cats button{border:0;background:none;padding:6px 6px 8px;cursor:pointer;color:var(--muted,#5a6576);border-bottom:3px solid transparent}.wa-emo-cats button:hover{color:var(--accent,#0B7F66);border-bottom-color:var(--accent,#0B7F66)}
+.wa-emo-pop svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.wa-emo-busca{padding:10px 12px 4px}.wa-emo-busca input{width:100%;border-radius:20px;background:var(--surface-2,#f3f5f8);border:0;padding:8px 14px}
+.wa-emo-corpo{flex:1;overflow:auto;padding:0 12px 8px}.wa-emo-corpo h4{margin:12px 2px 6px;font-size:13px;font-weight:600;color:var(--muted,#5a6576)}
+.wa-emo-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:2px}.wa-emo-g button{border:0;background:none;font-size:28px;line-height:1;padding:6px 0;border-radius:8px;cursor:pointer;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}.wa-emo-g button:hover{background:var(--surface-2,#eef1f5)}
+.wa-emo-rod{display:flex;justify-content:center;padding:6px;border-top:1px solid var(--line,#dce1e9)}.wa-emo-rod button{border:1px solid var(--line,#dce1e9);background:var(--surface,#fff);padding:4px 22px;font-size:18px;cursor:pointer;color:var(--text,#1b2330)}.wa-emo-rod button:first-child{border-radius:16px 0 0 16px}.wa-emo-rod button:last-child{border-radius:0 16px 16px 0;border-left:0}.wa-emo-rod button.on{background:var(--surface-2,#e6ebf1)}
+.wa-emo-topo{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 4px}
+.wa-figs2{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;padding-top:6px}.wa-figs2 .wa-fig>button:first-child{width:100%;border:0;background:none;border-radius:10px;padding:4px;cursor:pointer}.wa-figs2 .wa-fig>button:first-child:hover{background:var(--surface-2,#eef1f5)}.wa-figs2 .wa-fig img{width:100%;height:96px;object-fit:contain;display:block}
+.wa-fig-nova{display:flex;flex-direction:column;align-items:center;justify-content:center;height:104px;border:2px dashed var(--line,#dce1e9);border-radius:10px;cursor:pointer;color:var(--muted,#5a6576)}.wa-fig-nova span{font-size:30px;line-height:1}.wa-fig-nova small{font-size:11px}
 .wa-janela{font-size:12px;color:var(--ok,#1c7f4b)}
 .wa-digitar{display:flex;gap:8px;align-items:flex-end}.wa-digitar textarea{flex:1;resize:vertical}
 .wa-faixa{background:var(--warn-soft,#fbf0dc);color:var(--warn,#9a6410);padding:8px 12px;border-radius:8px;font-size:13px}
@@ -2352,3 +2403,8 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-saude{margin:0 0 10px}
 </style>`;
 })();
+// Janela de emojis/figurinhas fecha com Esc ou clicando fora dela (como no WhatsApp Web)
+document.addEventListener('mousedown', ev => { if(!WA.emoji) return; const t = ev.target;
+  if(t.closest && (t.closest('.wa-emo-pop') || t.closest('[data-act="wa-emoji"]') || t.closest('[data-wa-txt]'))) return;
+  WA.emoji = false; redesenha(); });
+document.addEventListener('keydown', ev => { if(ev.key === 'Escape' && WA.emoji && !WA.sug){ WA.emoji = false; redesenha(); } });
