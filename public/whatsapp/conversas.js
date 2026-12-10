@@ -5,7 +5,7 @@
    Usa do adaptador: window.sb (supabase-js já logado).
    ===================================================================== */
 (function(){
-const WA = window.WA = { fotos:(() => { try { const f = JSON.parse(sessionStorage.getItem('wa-fotos-v1')||'{}'); return f && typeof f === 'object' ? f : {}; } catch(_){ return {}; } })(), _fotoPedidas:new Set(), contas:[], evo:{}, conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
+const WA = window.WA = { rpEd:{}, seq:{}, seqEnv:null, fotos:(() => { try { const f = JSON.parse(sessionStorage.getItem('wa-fotos-v1')||'{}'); return f && typeof f === 'object' ? f : {}; } catch(_){ return {}; } })(), _fotoPedidas:new Set(), contas:[], evo:{}, conversas:[], msgs:{}, templates:[], sel:null, filtro:'todas', q:'', carregado:false,
   carregando:false, canal:null, rascunho:{}, tpl:{}, nova:null, enviando:false,
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
@@ -67,6 +67,7 @@ async function carregarListas(){
     sb.from('wa_programadas').select('*').in('status', ['pendente','enviando','falhou']).order('quando').limit(500),
     sb.from('wa_arquivos').select('*').order('nome'),
   ]);
+  sb.from('wa_respostas').select('tipo,itens').limit(1).then(r => { WA.temSeq = !r.error; });
   sb.from('wa_figurinhas').select('*').order('criado_em', { ascending:false }).then(r => { WA.temFig = !r.error; WA.figurinhas = r.error ? [] : r.data || []; });
   if(!mo.error) WA.motivos = mo.data; WA.temArq = !aq.error; if(!aq.error) WA.arquivos = aq.data || []; WA.temProg = !pg.error; if(!pg.error) WA.programadas = pg.data || []; WA.temFila = !rt.error; if(!rt.error) WA.retornos = rt.data || []; if(!eq.error) WA.equipe = eq.data || [];
   if(!et.error) WA.etiquetas = et.data; if(!rp.error) WA.respostas = rp.data; if(!fe.error) WA.etapas = fe.data;
@@ -178,6 +179,35 @@ async function enviar(corpo){
     if(msg) aviso(msg, true);
     return data && data.ok ? data : null;
   } finally { WA.enviando = false; redesenha(); }
+}
+// Sequência escolhida pelo "/": mostra antes de mandar (Enviar / Cancelar)
+function barraSeq(cid){
+  const r = WA.seq[cid] && WA.respostas.find(x => x.id === WA.seq[cid]); if(!r) return '';
+  const env = WA.seqEnv && WA.seqEnv.c === cid;
+  return `<div class="wa-anexo wa-seqbar">▶ <b>${esc(r.atalho)}</b> <small>${env ? `enviando ${WA.seqEnv.i} de ${WA.seqEnv.n}…` : 'sequência de ' + resumoSeq(r.itens || [])}</small>${env ? '' : `<button class="btn" data-act="wa-seq-cancelar">Cancelar</button><button class="btn pri" data-act="wa-seq-enviar">Enviar sequência</button>`}</div>`;
+}
+const pausa = ms => new Promise(f => setTimeout(f, ms));
+async function enviarSeq(cid){
+  const r = WA.respostas.find(x => x.id === WA.seq[cid]); if(!r || WA.seqEnv) return;
+  const itens = (r.itens || []).filter(x => x.arquivo_id || (x.texto || '').trim());
+  WA.seqEnv = { c:cid, i:0, n:itens.length }; redesenha();
+  try {
+    for(const x of itens){
+      WA.seqEnv.i++; redesenha();
+      const txt = (x.texto || '').trim() ? assinado(preencher(x.texto.trim())) : '';
+      const a = x.arquivo_id && WA.arquivos.find(z => z.id === x.arquivo_id);
+      if(x.arquivo_id && !a){ aviso(`Um arquivo da sequência ${r.atalho} foi apagado do banco de arquivos. Parei no item ${WA.seqEnv.i}.`, true); return; }
+      let ok;
+      if(a){ const nome = a.nome + (/\.[a-z0-9]{2,4}$/i.test(a.nome) ? '' : '.' + (a.caminho.split('.').pop()||''));
+        const leg = txt && tipoMeta(a.mime) !== 'audio' && txt.length <= 1024 ? txt : '';
+        ok = await enviar({ conversa_id:cid, midia:{ caminho:a.caminho, mime:a.mime, nome }, texto: leg || null });
+        if(ok && txt && !leg){ await pausa(800); ok = await enviar({ conversa_id:cid, texto:txt }); }
+      } else ok = await enviar({ conversa_id:cid, texto:txt });
+      if(!ok){ aviso(`Parei a sequência no item ${WA.seqEnv.i} de ${WA.seqEnv.n}.`, true); return; }
+      await pausa(1200);
+    }
+    delete WA.seq[cid];
+  } finally { WA.seqEnv = null; redesenha(); }
 }
 async function atualizar(id, campos){
   const r = await sb.from('wa_conversas').update(campos).eq('id', id).select().single();
@@ -392,6 +422,7 @@ function telaChat(){
       ${WA.resp[c.id] ? `<div class="wa-anexo wa-citando">↩ Respondendo a: <b>${esc(resumoMsg(WA.resp[c.id]))}</b><button class="lnk" data-act="wa-resp-tirar">Tirar</button></div>` : ''}
       ${painelEmoji()}
       ${WA.grav && WA.grav.conversa === c.id ? `<div class="wa-anexo wa-grav"><span class="rec">●</span> Gravando <b data-wa-rec-t>${fmtSeg(WA.grav.seg)}</b><button class="btn" data-act="wa-grav-cancelar">Cancelar</button><button class="btn pri" data-act="wa-grav-enviar">Parar e enviar</button></div>` : ''}
+      ${barraSeq(c.id)}
       ${WA.subindo ? '<div class="wa-anexo">Enviando arquivo…</div>' : WA.anexo[c.id] ? `<div class="wa-anexo">${iconeArq(WA.anexo[c.id].mime)} <b>${esc(WA.anexo[c.id].nome)}</b> <small>${tamanhoArq(WA.anexo[c.id].tamanho)}${tipoMeta(WA.anexo[c.id].mime) === 'audio' ? ' · áudio vai sem legenda' : ' · o texto abaixo vai como legenda'}</small><button class="lnk" data-act="wa-anexo-rm" aria-label="Tirar anexo">Tirar</button></div>` : ''}
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
       ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}${WA.temFig ? `<button class="btn wa-raio${WA.acao === 'figurinhas' ? ' on' : ''}" data-act="wa-acao" data-v="${WA.acao === 'figurinhas' ? '' : 'figurinhas'}" title="Figurinhas da equipe" aria-label="Figurinhas">😀</button>` : ''}
@@ -771,13 +802,15 @@ function buscarSug(t){
 function desenharSug(){
   const box = document.querySelector('.wa-sug'); if(!box) return;
   if(!WA.sug){ box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = WA.sug.itens.map((r,i) => `<button type="button" role="option" class="${i===WA.sug.i?'on':''}" data-act="wa-rapida" data-i="${i}"><b>${esc(r.atalho)}</b>${r.arquivo_id ? '<em>📎 com arquivo</em>' : ''}${r.dono ? '<em>só minha</em>' : ''}<small>${esc(r.texto)}</small></button>`).join('');
+  box.innerHTML = WA.sug.itens.map((r,i) => `<button type="button" role="option" class="${i===WA.sug.i?'on':''}" data-act="wa-rapida" data-i="${i}"><b>${esc(r.atalho)}</b>${r.tipo === 'sequencia' ? `<em>▶ sequência · ${resumoSeq(r.itens || [])}</em>` : r.arquivo_id ? '<em>📎 com arquivo</em>' : ''}${r.dono ? '<em>só minha</em>' : ''}<small>${esc(r.texto)}</small></button>`).join('');
   box.hidden = false; const on = box.querySelector('.on'); if(on) on.scrollIntoView({block:'nearest'});
 }
 function fecharSug(){ WA.sug = null; desenharSug(); }
 function aplicarSug(i){
   const t = document.querySelector('[data-wa-txt]'); if(!t || !WA.sug) return;
-  const r = WA.sug.itens[i]; const { ini, fim } = WA.sug; const txt = preencher(r.texto);
+  const r = WA.sug.itens[i]; const { ini, fim } = WA.sug;
+  if(r.tipo === 'sequencia'){ t.value = t.value.slice(0, ini) + t.value.slice(fim); WA.rascunho[WA.sel] = t.value; fecharSug(); WA.seq[WA.sel] = r.id; redesenha(); return; }
+  const txt = preencher(r.texto);
   t.value = t.value.slice(0, ini) + txt + t.value.slice(fim); WA.rascunho[WA.sel] = t.value;
   fecharSug(); const pos = ini + txt.length;
   const arq = r.arquivo_id && WA.arquivos.find(a => a.id === r.arquivo_id);
@@ -789,6 +822,37 @@ function aplicarSug(i){
 /* ---------- cadastro de etiquetas e mensagens rápidas ---------- */
 const porPasta = l => { const g = {}; l.forEach(a => { (g[a.pasta || ''] = g[a.pasta || ''] || []).push(a); }); return Object.entries(g).sort((a,b) => !a[0] ? 1 : !b[0] ? -1 : a[0].localeCompare(b[0])); };
 const podeEquipe = () => !!(window.pode && window.pode('atendimento','editar'));
+// Mensagem rápida em sequência: rascunho do editor fica em WA.rpEd (a tela redesenha sozinha e não pode perder o que foi digitado)
+const chaveRp = r => r.id || 'novo';
+const edSeq = r => WA.rpEd[chaveRp(r)] || { tipo: r.tipo || 'unica', itens: (r.itens || []).map(x => ({ ...x })) };
+const optsArq = sel => porPasta(WA.arquivos).map(([pa, l]) => { const o = l.map(a => `<option value="${a.id}"${a.id===sel?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join(''); return pa ? `<optgroup label="${esc(pa)}">${o}</optgroup>` : o; }).join('');
+const resumoSeq = itens => { const n = { t:0, a:0 }; itens.forEach(x => x.arquivo_id ? n.a++ : n.t++); return `${itens.length} ${itens.length === 1 ? 'mensagem' : 'mensagens'}` + (n.a ? ` (${n.t ? n.t + ' de texto, ' : ''}${n.a} com arquivo)` : ''); };
+function editorSeq(r, sq, d){
+  const k = chaveRp(r);
+  return `<div class="wa-seq">${sq.itens.map((x, i) => { const a = x.arquivo_id && WA.arquivos.find(z => z.id === x.arquivo_id); const audio = a && tipoMeta(a.mime) === 'audio';
+    return `<div class="wa-seq-i"><b>${i + 1}</b><div>
+      ${'arquivo_id' in x ? `<div class="wa-seq-arq"><select data-wa-seq-a="${i}" data-k="${k}" aria-label="Arquivo"${d}><option value="">Escolha o arquivo…</option>${optsArq(x.arquivo_id)}</select>${d ? '' : `<label class="btn" title="Enviar um arquivo novo do computador ou celular">Enviar arquivo novo<input type="file" data-wa-seq-up="${i}" data-k="${k}" hidden></label>`}</div>` : ''}
+      <textarea data-wa-seq-t="${i}" data-k="${k}" id="seqt-${k}-${i}" rows="2" placeholder="${'arquivo_id' in x ? (audio ? 'Texto depois do áudio (opcional)' : 'Legenda (opcional)') : 'Texto da mensagem. Use {nome} para o primeiro nome do cliente.'}"${d}>${esc(x.texto || '')}</textarea></div>
+      ${d ? '' : `<span class="ord"><button class="btn" data-act="wa-seq-mover" data-k="${k}" data-i="${i}" data-d="-1" aria-label="Subir"${i === 0 ? ' disabled' : ''}>↑</button><button class="btn" data-act="wa-seq-mover" data-k="${k}" data-i="${i}" data-d="1" aria-label="Descer"${i === sq.itens.length - 1 ? ' disabled' : ''}>↓</button><button class="btn" data-act="wa-seq-rm" data-k="${k}" data-i="${i}" aria-label="Tirar">✕</button></span>`}</div>`; }).join('') || '<p class="wa-nota">Nenhuma mensagem na sequência ainda.</p>'}
+    ${d ? '' : `<div class="wa-acoes"><button class="btn" data-act="wa-seq-add" data-k="${k}" data-v="texto">+ Texto</button>${WA.temArq ? `<button class="btn" data-act="wa-seq-add" data-k="${k}" data-v="arquivo">+ Foto, áudio, vídeo ou documento</button>` : ''}<small class="wa-nota">As mensagens saem nesta ordem, uma depois da outra.</small></div>`}</div>`;
+}
+const garantirEd = k => { if(!WA.rpEd[k]){ const r = WA.respostas.find(x => x.id === k) || {}; WA.rpEd[k] = edSeq(r); } return WA.rpEd[k]; };
+// Ajustes do atendimento: cada seção vira um ícone na barra de cima (uma seção por vez, em vez de uma lista longa)
+const SECOES_CAD = [
+  ['et', 'Etiquetas', '<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>'],
+  ['rp', 'Mensagens rápidas', '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>'],
+  ['funil', 'Etapas do funil', '<path d="M3 4h18l-7 8v7l-4 2v-9z"/>'],
+  ['motivos', 'Motivos de encerramento', '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>'],
+  ['arq', 'Banco de arquivos', '<path d="M3 6h7l2 2h9v11H3z"/>', () => WA.temArq],
+  ['horario', 'Horário e mensagens automáticas', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+  ['deps', 'Departamentos', '<circle cx="8" cy="9" r="3"/><circle cx="17" cy="9" r="3"/><path d="M2 20c1-4 4-5 6-5s5 1 6 5M13 15c3 0 6 1 8 5"/>', () => WA.temCfg],
+  ['acesso', 'Horário de acesso por pessoa', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', () => WA.temCfg],
+  ['ia', 'Robô de IA', '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6"/>', () => WA.temCfg],
+  ['modelos', 'Modelos aprovados', '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', () => WA.temCfg && WA.templates.length && 'ativo' in WA.templates[0]],
+];
+const secoesCad = () => SECOES_CAD.filter(x => !x[3] || x[3]());
+const secCad = () => { const l = secoesCad(); return l.some(x => x[0] === WA.cadSec) ? WA.cadSec : l[0][0]; };
+const abasCad = () => `<nav class="wa-abascad" aria-label="Seções dos ajustes">${secoesCad().map(([k, t, ic]) => `<button class="btn${secCad() === k ? ' on' : ''}" data-act="wa-cad-sec" data-v="${k}" title="${t}" aria-label="${t}"${secCad() === k ? ' aria-current="true"' : ''}><svg viewBox="0 0 24 24">${ic}</svg></button>`).join('')}</nav>`;
 function telaCad(){
   const ed = podeEquipe(); const dis = ed ? '' : ' disabled';
   const linhaEt = e => `<div class="wa-et" data-id="${e.id||''}"><input type="color" name="cor" value="${esc(e.cor||'#0B7F66')}" aria-label="Cor"${dis}>
@@ -796,28 +860,29 @@ function telaCad(){
     ${ed ? `<button class="btn${e.id?'':' pri'}" data-act="wa-et-salvar">${e.id ? 'Salvar' : 'Adicionar'}</button>${e.id ? `<button class="btn" data-act="wa-et-apagar">Apagar</button>` : ''}` : ''}</div>`;
   const meu = r => r.dono && r.dono === eu();
   const editavel = r => !r.id || meu(r) || (!r.dono && ed) || souMaster();
-  const linhaRp = r => { const d = editavel(r) ? '' : ' disabled'; return `<div class="wa-rp" data-id="${r.id||''}">
-    <div class="wa-rp-l"><input name="atalho" value="${esc(r.atalho||'/')}" placeholder="/atalho" aria-label="Atalho"${d}>
-      <select name="dono" aria-label="Quem usa"${d}>${ed || souMaster() ? `<option value="equipe"${!r.dono?' selected':''}>Equipe toda</option>` : ''}<option value="eu"${r.dono?' selected':''}>${r.dono && !meu(r) ? esc(r.dono.split('@')[0]) : 'Só para mim'}</option></select></div>
-    <textarea name="texto" rows="2" placeholder="Texto da mensagem. Use {nome} para o primeiro nome do cliente."${d}>${esc(r.texto||'')}</textarea>
-    ${WA.temArq && (WA.arquivos.length || r.arquivo_id) ? `<label class="wa-rp-arq">Arquivo junto<select name="arquivo"${d}><option value="">Nenhum</option>${porPasta(WA.arquivos).map(([pa, l]) => { const o = l.map(a => `<option value="${a.id}"${a.id===r.arquivo_id?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join(''); return pa ? `<optgroup label="${esc(pa)}">${o}</optgroup>` : o; }).join('')}</select></label>` : ''}
+  const linhaRp = r => { const d = editavel(r) ? '' : ' disabled'; const sq = edSeq(r); return `<div class="wa-rp${sq.tipo === 'sequencia' ? ' seq' : ''}" data-id="${r.id||''}">
+    <div class="wa-rp-l"><input name="atalho" id="rpa-${chaveRp(r)}" value="${esc(sq.atalho ?? r.atalho ?? '/')}" placeholder="/atalho" aria-label="Atalho"${d}>
+      <select name="dono" aria-label="Quem usa"${d}>${ed || souMaster() ? `<option value="equipe"${(sq.dono ? sq.dono === 'equipe' : !r.dono)?' selected':''}>Equipe toda</option>` : ''}<option value="eu"${(sq.dono ? sq.dono === 'eu' : r.dono)?' selected':''}>${r.dono && !meu(r) ? esc(r.dono.split('@')[0]) : 'Só para mim'}</option></select>
+      ${WA.temSeq ? `<select data-wa-rp-tipo="${r.id||'novo'}" aria-label="Tipo"${d}><option value="unica"${sq.tipo !== 'sequencia' ? ' selected' : ''}>Mensagem única</option><option value="sequencia"${sq.tipo === 'sequencia' ? ' selected' : ''}>Sequência de mensagens</option></select>` : ''}</div>
+    ${sq.tipo === 'sequencia' ? editorSeq(r, sq, d) : `<textarea name="texto" id="rpt-${chaveRp(r)}" rows="2" placeholder="Texto da mensagem. Use {nome} para o primeiro nome do cliente."${d}>${esc(sq.texto ?? r.texto ?? '')}</textarea>`}
+    ${sq.tipo !== 'sequencia' && WA.temArq && (WA.arquivos.length || r.arquivo_id) ? `<label class="wa-rp-arq">Arquivo junto<select name="arquivo"${d}><option value="">Nenhum</option>${porPasta(WA.arquivos).map(([pa, l]) => { const o = l.map(a => `<option value="${a.id}"${a.id===r.arquivo_id?' selected':''}>${iconeArq(a.mime)} ${esc(a.nome)}</option>`).join(''); return pa ? `<optgroup label="${esc(pa)}">${o}</optgroup>` : o; }).join('')}</select></label>` : ''}
     ${d ? '' : `<div class="wa-acoes"><button class="btn${r.id?'':' pri'}" data-act="wa-rp-salvar">${r.id ? 'Salvar' : 'Adicionar'}</button>${r.id ? `<button class="btn" data-act="wa-rp-apagar">Apagar</button>` : ''}</div>`}</div>`; };
   return `<header class="wa-topo"><div><b>Ajustes do atendimento</b><small>${ed ? 'Valem para a equipe toda.' : 'Você pode criar mensagens rápidas só suas. As da equipe e as etiquetas, quem edita o atendimento cuida.'}</small></div>
-    <div class="wa-acoes"><button class="btn" data-act="wa-cad">Voltar às conversas</button></div></header>
-  <div class="wa-msgs wa-cfg">
-    <div class="wa-conta"><h3>Etiquetas (${WA.etiquetas.length})</h3><p class="wa-nota">Aparecem na lista e no topo da conversa, e servem de filtro. Renomear ou apagar aqui muda em todas as conversas.</p>
+    ${abasCad()}<div class="wa-acoes"><button class="btn" data-act="wa-cad">Voltar às conversas</button></div></header>
+  <div class="wa-msgs wa-cfg" data-on="${secCad()}"><style>.wa-cfg[data-on="${secCad()}"]>[data-sec]:not([data-sec="${secCad()}"]){display:none}</style>
+    <div class="wa-conta" data-sec="et"><h3>Etiquetas (${WA.etiquetas.length})</h3><p class="wa-nota">Aparecem na lista e no topo da conversa, e servem de filtro. Renomear ou apagar aqui muda em todas as conversas.</p>
       ${WA.etiquetas.map(linhaEt).join('')}${ed ? linhaEt({}) : ''}</div>
-    <div class="wa-conta"><h3>Etapas do funil (${WA.etapas.length})</h3><p class="wa-nota">São as colunas do funil, na ordem em que aparecem. "Ganho" e "perdido" marcam o resultado. Conversa sem etapa entra na primeira coluna. Apagar uma etapa manda as conversas dela para a primeira.</p>
+    <div class="wa-conta" data-sec="funil"><h3>Etapas do funil (${WA.etapas.length})</h3><p class="wa-nota">São as colunas do funil, na ordem em que aparecem. "Ganho" e "perdido" marcam o resultado. Conversa sem etapa entra na primeira coluna. Apagar uma etapa manda as conversas dela para a primeira.</p>
       ${WA.etapas.map((e,i) => linhaEtapa(e, i, ed)).join('')}${ed ? linhaEtapa({}, -1, ed) : ''}</div>
-    <div class="wa-conta"><h3>Motivos de encerramento (${WA.motivos.length})</h3><p class="wa-nota">Aparecem na hora de encerrar a conversa. O motivo é obrigatório e fica registrado.</p>
+    <div class="wa-conta" data-sec="motivos"><h3>Motivos de encerramento (${WA.motivos.length})</h3><p class="wa-nota">Aparecem na hora de encerrar a conversa. O motivo é obrigatório e fica registrado.</p>
       ${WA.motivos.map(m => linhaMotivo(m, ed)).join('')}${ed ? linhaMotivo({}, ed) : ''}</div>
     ${cadMais(ed)}
-    ${WA.temArq ? `<div class="wa-conta"><h3>Banco de arquivos (${WA.arquivos.length})</h3><p class="wa-nota">Vídeos de instrução, PDFs e imagens que a equipe manda sempre. Ligue um arquivo a uma mensagem rápida (abaixo) para ele ir junto quando alguém usar o atalho. Limites da Meta: foto 5 MB, vídeo e áudio 16 MB, documento 50 MB.</p>
+    ${WA.temArq ? `<div class="wa-conta" data-sec="arq"><h3>Banco de arquivos (${WA.arquivos.length})</h3><p class="wa-nota">Vídeos de instrução, PDFs e imagens que a equipe manda sempre. Ligue um arquivo a uma mensagem rápida (abaixo) para ele ir junto quando alguém usar o atalho. Limites da Meta: foto 5 MB, vídeo e áudio 16 MB, documento 50 MB.</p>
       ${ed ? `<label class="btn pri wa-bib">Adicionar arquivos<input type="file" data-wa-bib multiple hidden></label>` : ''}
       ${porPasta(WA.arquivos).map(([pasta, lista]) => `<h4 class="wa-pasta">📁 ${esc(pasta || 'Sem pasta')} (${lista.length})</h4>` + lista.map(a => `<div class="wa-et wa-arq" data-id="${a.id}"><span>${iconeArq(a.mime)}</span><input name="nome" value="${esc(a.nome)}" maxlength="120" aria-label="Nome do arquivo"${ed?'':' disabled'}>${'pasta' in a ? `<input name="pasta" list="wa-pastas" value="${esc(a.pasta||'')}" placeholder="Pasta" maxlength="40" aria-label="Pasta"${ed?'':' disabled'}>` : ''}
         <button class="btn" data-act="wa-arq-ver">Abrir</button>${ed ? `<button class="btn" data-act="wa-arq-salvar">Salvar</button><button class="btn" data-act="wa-arq-apagar">Apagar</button>` : ''}</div>`).join('')).join('') || '<p class="wa-nota">Nenhum arquivo ainda.</p>'}
       <datalist id="wa-pastas">${[...new Set(WA.arquivos.map(a => a.pasta).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>` : ''}
-    <div class="wa-conta"><h3>Mensagens rápidas (${WA.respostas.length})</h3><p class="wa-nota">Na conversa, digite <b>/</b> e o começo do atalho (por exemplo <b>/docs</b>) e escolha com Enter ou clique. Use <b>{nome}</b> no texto para o primeiro nome do cliente.</p>
+    <div class="wa-conta" data-sec="rp"><h3>Mensagens rápidas (${WA.respostas.length})</h3><p class="wa-nota">Na conversa, digite <b>/</b> e o começo do atalho (por exemplo <b>/docs</b>) e escolha com Enter ou clique. Use <b>{nome}</b> no texto para o primeiro nome do cliente.</p>
       ${linhaRp({})}${WA.respostas.map(linhaRp).join('')}</div>
   </div>`;
 }
@@ -847,12 +912,22 @@ async function salvarEt(box){
 async function salvarRp(box){
   const id = box.dataset.id, v = k => box.querySelector(`[name=${k}]`).value;
   let atalho = v('atalho').trim().toLowerCase().replace(/\s+/g,' '); if(!atalho.startsWith('/')) atalho = '/' + atalho;
-  const texto = v('texto').trim(); if(atalho.length < 2 || !texto) return aviso('Preencha o atalho e o texto.', true);
+  const k = id || 'novo', sq = WA.rpEd[k] || edSeq(WA.respostas.find(r => r.id === id) || {});
+  let texto, extra = {};
+  if(sq.tipo === 'sequencia'){
+    const itens = sq.itens.map(x => ({ ...('arquivo_id' in x ? { arquivo_id: x.arquivo_id || null } : {}), texto: (x.texto || '').trim() })).filter(x => x.arquivo_id || x.texto);
+    if(atalho.length < 2 || !itens.length) return aviso('Preencha o atalho e pelo menos uma mensagem da sequência.', true);
+    if(sq.itens.some(x => 'arquivo_id' in x && !x.arquivo_id)) return aviso('Escolha o arquivo de cada item (ou tire o item vazio).', true);
+    texto = (itens.find(x => x.texto) || {}).texto || resumoSeq(itens); extra = { tipo:'sequencia', itens, arquivo_id:null };
+  } else {
+    texto = v('texto').trim(); if(atalho.length < 2 || !texto) return aviso('Preencha o atalho e o texto.', true);
+    if(WA.temSeq) extra = { tipo:'unica', itens:[] };
+  }
   const sa = box.querySelector('[name=arquivo]');
-  const dados = { ...(sa ? { arquivo_id: sa.value || null } : {}), atalho, texto, dono: v('dono') === 'equipe' ? null : (WA.respostas.find(r => r.id === id) || {}).dono || eu(), atualizado_em: new Date().toISOString() };
+  const dados = { ...(sa ? { arquivo_id: sa.value || null } : {}), ...extra, atalho, texto, dono: v('dono') === 'equipe' ? null : (WA.respostas.find(r => r.id === id) || {}).dono || eu(), atualizado_em: new Date().toISOString() };
   const r = id ? await sb.from('wa_respostas').update(dados).eq('id', id) : await sb.from('wa_respostas').insert(dados);
   if(r.error) return aviso(/row-level|policy/i.test(r.error.message) ? 'Seu grupo de acesso não permite mudar mensagens da equipe. Marque "Só para mim".' : r.error.message, true);
-  await carregarListas(); aviso(id ? 'Mensagem salva.' : 'Mensagem criada.'); redesenha();
+  delete WA.rpEd[k]; await carregarListas(); aviso(id ? 'Mensagem salva.' : 'Mensagem criada.'); redesenha();
 }
 
 function formModelo(contaId){
@@ -1241,6 +1316,7 @@ const ACTS_DISP = {
 /* ---------- cliques ---------- */
 window.WA_ACTS = {
   'wa-config': () => { WA.config = !WA.config; WA.cad = false; WA.nova = null; redesenha(); },
+  'wa-cad-sec': el => { WA.cadSec = el.dataset.v; redesenha(); const m = document.querySelector('.wa-cfg'); if(m) m.scrollTop = 0; },
   'wa-cad': () => { WA.cad = !WA.cad; WA.config = false; WA.nova = null; redesenha(); },
   'wa-et-salvar': el => salvarEt(el.closest('.wa-et')),
   'wa-et-apagar': async el => { const box = el.closest('.wa-et'); const e = WA.etiquetas.find(x => x.id === box.dataset.id); if(!e) return;
@@ -1250,6 +1326,11 @@ window.WA_ACTS = {
     WA.conversas.forEach(c => { c.etiquetas = (c.etiquetas||[]).filter(x => x !== e.nome); }); if(WA.fTag === e.nome) WA.fTag = '';
     await carregarListas(); aviso('Etiqueta apagada.'); redesenha(); },
   'wa-rp-salvar': el => salvarRp(el.closest('.wa-rp')),
+  'wa-seq-enviar': () => enviarSeq(WA.sel),
+  'wa-seq-cancelar': () => { delete WA.seq[WA.sel]; redesenha(); },
+  'wa-seq-add': el => { const e = garantirEd(el.dataset.k); e.itens.push(el.dataset.v === 'arquivo' ? { arquivo_id:'', texto:'' } : { texto:'' }); redesenha(); },
+  'wa-seq-rm': el => { const e = garantirEd(el.dataset.k); e.itens.splice(+el.dataset.i, 1); redesenha(); },
+  'wa-seq-mover': el => { const e = garantirEd(el.dataset.k), i = +el.dataset.i, j = i + +el.dataset.d; if(j < 0 || j >= e.itens.length) return; [e.itens[i], e.itens[j]] = [e.itens[j], e.itens[i]]; redesenha(); },
   'wa-ver': el => { WA.pop = false; WA.modo = el.dataset.v; WA.cad = false; WA.config = false; WA.nova = null; if(WA.modo === 'rel' && !WA.rel.dados) carregarRel(); if(WA.modo === 'disp') carregarDisp(); if(WA.modo === 'recados'){ WA.form = {}; sb.rpc('wa_recados_lidos').then(() => { WA.recados.forEach(r => { if(r.de !== eu() && !(r.lido_por||[]).includes(eu())) r.lido_por = [...(r.lido_por||[]), eu()]; }); redesenha(); }); requestAnimationFrame(() => { const l = document.querySelector('.wa-rec-lista'); if(l) l.scrollTop = l.scrollHeight; }); } if(WA.modo === 'tarefas') WA.form = {}; redesenha(); },
   'wa-rel-per': el => { WA.rel.per = el.dataset.v; if(el.dataset.v !== 'outro') carregarRel(); redesenha(); },
   'wa-rel-ir': () => { const de = document.querySelector('[data-wa-rel=de]'), ate = document.querySelector('[data-wa-rel=ate]'); WA.rel.de = de && de.value; WA.rel.ate = ate && ate.value;
@@ -1784,10 +1865,10 @@ function blocoHorario(h, pre){
 const lerHorario = pre => { const h = {}; for(let i = 0; i < 7; i++){ const on = document.querySelector(`[data-wa-h="${pre}:${i}:on"]`);
   if(on && on.checked){ const a = document.querySelector(`[data-wa-h="${pre}:${i}:ini"]`).value, b = document.querySelector(`[data-wa-h="${pre}:${i}:fim"]`).value; if(a && b && a < b) h[i] = [[a, b]]; } } return h; };
 function cadMais(ed){
-  if(!WA.temCfg) return `<div class="wa-conta"><h3>Horário, automáticos e departamentos</h3><p class="wa-nota">Falta rodar o SQL novo no banco para ligar estas opções.</p></div>`;
+  if(!WA.temCfg) return `<div class="wa-conta" data-sec="horario"><h3>Horário, automáticos e departamentos</h3><p class="wa-nota">Falta rodar o SQL novo no banco para ligar estas opções.</p></div>`;
   const c = WA.cfg, dis = ed ? '' : ' disabled', chk = (k, t, dica) => `<label class="wa-chk"><input type="checkbox" data-wa-cfg="${k}"${c[k] ? ' checked' : ''}${dis}> <span>${t}${dica ? `<small> ${dica}</small>` : ''}</span></label>`;
   const tps = WA.templates;
-  return `<div class="wa-conta"><h3>Horário de funcionamento e mensagens automáticas</h3>
+  return `<div class="wa-conta" data-sec="horario"><h3>Horário de funcionamento e mensagens automáticas</h3>
       <p class="wa-nota">Fora deste horário o cliente recebe a mensagem automática (uma vez a cada ${c.fora_intervalo_h || 12}h). Use {nome} e {protocolo}.</p>
       ${blocoHorario(c.horario || {}, 'func')}
       ${chk('fora_ativo', 'Mandar mensagem fora do horário')}
@@ -1798,17 +1879,17 @@ function cadMais(ed){
       ${chk('triagem_ativa', 'Perguntar o assunto antes de distribuir (menu com os departamentos)')}
       <label>Texto do menu de triagem<input data-wa-cfgt="triagem_msg" value="${esc(c.triagem_msg || '')}" placeholder="Olá {nome}! Para agilizar, responda com o número do assunto:"${dis}></label>
       ${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-cfg-salvar">Salvar</button></div>` : ''}</div>
-    <div class="wa-conta"><h3>Departamentos (${WA.deps.length})</h3><p class="wa-nota">Cada conversa pode ter um departamento. A triagem e a distribuição usam os membros de cada um.</p>
+    <div class="wa-conta" data-sec="deps"><h3>Departamentos (${WA.deps.length})</h3><p class="wa-nota">Cada conversa pode ter um departamento. A triagem e a distribuição usam os membros de cada um.</p>
       ${WA.deps.map(d => linhaDep(d, ed)).join('')}${ed ? linhaDep({}, ed) : ''}</div>
-    <div class="wa-conta"><h3>Horário de acesso por pessoa</h3><p class="wa-nota">Fora do horário, a pessoa não consegue abrir a tela de Conversas. Quem edita o atendimento não é bloqueado.</p>
+    <div class="wa-conta" data-sec="acesso"><h3>Horário de acesso por pessoa</h3><p class="wa-nota">Fora do horário, a pessoa não consegue abrir a tela de Conversas. Quem edita o atendimento não é bloqueado.</p>
       ${WA.equipe.map(p => { const a = (c.acesso || {})[p.login]; return `<details class="wa-acesso"${a ? ' open' : ''}><summary>${esc(p.nome)} <small>${a ? 'horário próprio' : 'livre'}</small></summary>
         ${blocoHorario(a || {}, 'ac-' + p.login)}${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-acesso-salvar" data-l="${esc(p.login)}">Salvar</button>${a ? `<button class="btn" data-act="wa-acesso-livre" data-l="${esc(p.login)}">Deixar livre</button>` : ''}</div>` : ''}</details>`; }).join('')}</div>
-    <div class="wa-conta"><h3>Robô de IA</h3><p class="wa-nota">Responde sozinho as conversas que ainda não têm atendente, até alguém assumir ou o cliente pedir uma pessoa. Usa a chave da OpenAI (gasta créditos). Fica desligado até você ligar.</p>
+    <div class="wa-conta" data-sec="ia"><h3>Robô de IA</h3><p class="wa-nota">Responde sozinho as conversas que ainda não têm atendente, até alguém assumir ou o cliente pedir uma pessoa. Usa a chave da OpenAI (gasta créditos). Fica desligado até você ligar.</p>
       ${chk('ia_auto', 'Ligar o robô de IA')}
       <label>Instruções para o robô<textarea rows="4" data-wa-cfgt="ia_instrucoes" placeholder="Ex.: Pergunte o convênio (INSS, SIAPE...), se quer empréstimo novo ou portabilidade, e peça o contracheque ou extrato. Não fale de taxas."${dis}>${esc(c.ia_instrucoes || '')}</textarea></label>
       <label>Máximo de respostas do robô por atendimento<input type="number" min="1" max="30" data-wa-cfgt="ia_max_respostas" value="${esc(c.ia_max_respostas || 6)}"${dis}></label>
       ${ed ? `<div class="wa-acoes"><button class="btn pri" data-act="wa-cfg-salvar">Salvar</button></div>` : ''}</div>
-    ${tps.length && 'ativo' in tps[0] ? `<div class="wa-conta"><h3>Modelos aprovados (${tps.length})</h3><p class="wa-nota">Desativar esconde o modelo da equipe sem apagar na Meta. A descrição aparece na hora de escolher.</p>
+    ${tps.length && 'ativo' in tps[0] ? `<div class="wa-conta" data-sec="modelos"><h3>Modelos aprovados (${tps.length})</h3><p class="wa-nota">Desativar esconde o modelo da equipe sem apagar na Meta. A descrição aparece na hora de escolher.</p>
       ${tps.map(t => `<div class="wa-et wa-tpl" data-id="${t.id}"><input type="checkbox" name="ativo"${t.ativo !== false ? ' checked' : ''} aria-label="Ativo"${dis}><span><b>${esc(t.nome)}</b><small>${esc((t.corpo||'').slice(0, 90))}</small></span>
         <input name="descricao" value="${esc(t.descricao || '')}" placeholder="Quando usar" maxlength="120"${dis}>${ed ? `<button class="btn" data-act="wa-tpl-salvar">Salvar</button>` : ''}</div>`).join('')}</div>` : ''}`;
 }
@@ -1996,13 +2077,25 @@ document.addEventListener('input', ev => { const t = ev.target;
   else if(t.matches('[data-wa-var]')){ (WA.tpl.vars = WA.tpl.vars || [])[+t.dataset.waVar] = t.value; }
   else if(t.matches('[data-wa-nfone]')) WA.nova.telefone = t.value;
   else if(t.matches('[data-wa-ntexto]')) WA.nova.texto = t.value;
-  else if(t.matches('[data-wa-evo]')) WA.evo[t.dataset.waEvo] = t.value; });
+  else if(t.matches('[data-wa-evo]')) WA.evo[t.dataset.waEvo] = t.value;
+  else if(t.matches('[data-wa-seq-t]')) garantirEd(t.dataset.k).itens[+t.dataset.waSeqT].texto = t.value;
+  else if(t.matches('.wa-rp [name=atalho], .wa-rp [name=texto], .wa-rp [name=dono]')){ const box = t.closest('.wa-rp'); garantirEd(box.dataset.id || 'novo')[t.name] = t.value; } });
 document.addEventListener('change', async ev => { const t = ev.target;
   if(t.matches('[data-wa-chk]')){ WA.form[t.dataset.waF] = t.checked; redesenha(); return; }
   if(t.matches('[data-wa-aval]')){ WA.form.aval = t.checked; return; }
   if(t.matches('[data-wa-fig-nova]')){ const f = t.files[0]; t.value = ''; if(f) salvarFigurinha(f, f.name.replace(/\.[^.]+$/, '')); return; }
   if(t.matches('[data-wa-file]')){ const f = t.files[0]; if(!f) return; const id = WA.sel; WA.subindo = true;
     let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); } WA.subindo = false; if(a) WA.anexo[id] = a; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); return; }
+  if(t.matches('[data-wa-rp-tipo]')){ const e = garantirEd(t.dataset.waRpTipo); e.tipo = t.value;
+    if(e.tipo === 'sequencia' && !e.itens.length){ const box = t.closest('.wa-rp'), tx = box && box.querySelector('[name=texto]'), ar = box && box.querySelector('[name=arquivo]');
+      if(ar && ar.value) e.itens.push({ arquivo_id: ar.value, texto:'' }); e.itens.push({ texto: tx ? tx.value : '' }); }
+    redesenha(); return; }
+  if(t.matches('[data-wa-seq-a]')){ garantirEd(t.dataset.k).itens[+t.dataset.waSeqA].arquivo_id = t.value; redesenha(); return; }
+  if(t.matches('[data-wa-seq-up]')){ const f = t.files[0], k = t.dataset.k, i = +t.dataset.waSeqUp; t.value = ''; if(!f) return; aviso(`Enviando ${f.name}…`);
+    const a = await subirArquivo(f, 'biblioteca'); if(!a) return;
+    const r = await sb.from('wa_arquivos').insert({ nome: f.name.replace(/\.[^.]+$/, '').slice(0,120) || f.name, caminho:a.caminho, mime:a.mime, tamanho:a.tamanho, pasta:'Sequências' }).select().single();
+    if(r.error){ sb.storage.from('whatsapp').remove([a.caminho]); return aviso(r.error.message, true); }
+    await carregarListas(); const e = garantirEd(k); if(e.itens[i]) e.itens[i].arquivo_id = r.data.id; aviso('Arquivo adicionado. Lembre de salvar a mensagem.'); redesenha(); return; }
   if(t.matches('[data-wa-bib]')){ const fs = [...t.files]; let ok = 0;
     for(const f of fs){ aviso(`Enviando ${f.name}…`); const a = await subirArquivo(f, 'biblioteca'); if(!a) continue;
       const r = await sb.from('wa_arquivos').insert({ nome: f.name.replace(/\.[^.]+$/, '').slice(0,120) || f.name, caminho:a.caminho, mime:a.mime, tamanho:a.tamanho });
@@ -2074,6 +2167,8 @@ html.modo-wa .wa-acts{display:none}html.modo-wa .wa{height:calc(100vh - 96px)}
 .wa-chat{display:flex;flex-direction:column;min-height:0;min-width:0}
 .wa-topo{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line,#dce1e9);flex-wrap:wrap}
 .wa-topo b{display:block}.wa-topo small{color:var(--muted,#5a6576)}
+.wa-seq{display:flex;flex-direction:column;gap:8px}.wa-seq-i{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;border:1px solid var(--line,#dce1e9);border-radius:8px;padding:8px;background:var(--surface,#fff)}.wa-seq-i>b{font-size:12px;color:var(--muted,#5a6576);padding-top:6px}.wa-seq-i>div{display:flex;flex-direction:column;gap:6px}.wa-seq-arq{display:flex;gap:6px;flex-wrap:wrap}.wa-seq-arq select{flex:1;min-width:180px}.wa-seq-i .ord{display:flex;gap:4px}.wa-seqbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wa-seqbar small{margin-right:auto}
+.wa-abascad{display:flex;gap:4px;flex-wrap:wrap;margin-right:auto}.wa-abascad .btn{padding:6px 8px;line-height:0}.wa-abascad svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.wa-abascad .btn.on{background:var(--accent,#0B7F66);border-color:var(--accent,#0B7F66);color:#fff}
 .wa-acoes{display:flex;gap:6px;flex-wrap:wrap}.wa-acoes select{width:auto}
 .wa-msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px;background:var(--surface-2,#f3f5f8)}
 .wa-msgs label{display:flex;flex-direction:column;gap:4px;max-width:360px;font-size:13px}
