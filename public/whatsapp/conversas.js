@@ -131,7 +131,9 @@ function assinar(){
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_mensagens'}, ({new:m}) => {
       const lista = WA.msgs[m.conversa_id]; if(!lista) return;
       const i = lista.findIndex(x => x.id === m.id); if(i >= 0) lista[i] = m; else lista.push(m);
-      redesenha(); rolarFim();
+      // Só desce para o fim se a pessoa já estava no fim (lendo mensagens antigas, a tela fica onde está)
+      const el = document.querySelector('.wa-msgs'); const noFim = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      redesenha(); if(noFim && m.conversa_id === WA.sel) rolarFim();
     })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_etiquetas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
     .on('postgres_changes', {event:'*', schema:'public', table:'wa_respostas'}, () => { clearTimeout(WA._tl); WA._tl = setTimeout(() => carregarListas().then(redesenha), 300); })
@@ -156,12 +158,12 @@ function assinar(){
 async function abrir(id){
   WA.sel = id; WA.nova = null; WA.acao = null; redesenha();
   const [r, n] = await Promise.all([
-    sb.from('wa_mensagens').select('*').eq('conversa_id', id).order('criado_em').limit(500),
+    sb.from('wa_mensagens').select('*').eq('conversa_id', id).order('criado_em', {ascending:false}).limit(1000),
     sb.from('wa_notas').select('*').eq('conversa_id', id).order('criado_em').limit(300),
   ]);
   if(r.error) return aviso(r.error.message, true);
   WA.notas[id] = n.error ? [] : n.data;
-  WA.msgs[id] = r.data; redesenha(); rolarFim();
+  WA.msgs[id] = r.data.reverse(); redesenha(); rolarFim();
   const c = WA.conversas.find(x => x.id === id); if(c && c.nao_lidas){ c.nao_lidas = 0; sb.rpc('wa_marcar_lida', {p_conversa:id}).then(r => { if(r.error) console.warn('marcar lida', r.error.message); }); }
 }
 const rolarFim = () => requestAnimationFrame(() => { const el = document.querySelector('.wa-msgs'); if(el) el.scrollTop = el.scrollHeight; });
