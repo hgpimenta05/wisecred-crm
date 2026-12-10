@@ -397,7 +397,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.28</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.29</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -2945,12 +2945,12 @@ async function exportarClientes(){ const sel = selVal(S.selCli, S.clientes); con
     (c.beneficios||[]).map(b => [b.convenio, b.numero, b.especie].filter(Boolean).join(' ')).join(' | '), c.origem, c.listaNegra ? 'Sim' : '', c.falecido ? 'Sim' : '', fDataHoraL(c.criadoEm)]; });
   await baixarPlanilha('clientes', [{nome:'Clientes', linhas:[cab, ...linhas]}]); }
 async function exportarTabelas(){ const sel = selVal(S.selTab, S.tabelas); const l = sel.length ? sel.map(id => S.tabelas[id]).sort((a,b) => (+b.codigo||0) - (+a.codigo||0)) : filtrarTabelas(); if(!l.length){ toast('Não há tabelas no filtro para baixar.', true); return; }
-  const cab = ['id','nome','banco','promotora','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia','fim_vigencia','multiplicador','valor_base_multiplicador','nome_recebimento','valor_fixo_recebimento','percentual_recebimento','valor_base_recebimento','situacao'];
-  const linhas = []; l.forEach(t => { const rs = recebDe(t); (rs.length ? rs : [{}]).forEach(r => linhas.push([t.codigo, t.nome, t.banco, t.promotora, t.convenio, t.operacao, t.prazoDe||'', t.prazoAte||'', fDataL(t.vigDe), fDataL(t.vigAte), +t.metaPerc||0, t.base||'financiado', r.nome||'', +r.fixo||0, +r.perc||0, r.base||'', t.ativa===false || (t.vigAte && t.vigAte < hoje()) ? 'Inativa' : 'Ativa'])); });
+  const cab = ['id','nome','banco','promotora','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia','fim_vigencia','multiplicador','valor_base_multiplicador','coeficiente','nome_recebimento','valor_fixo_recebimento','percentual_recebimento','valor_base_recebimento','situacao'];
+  const linhas = []; l.forEach(t => { const rs = recebDe(t); (rs.length ? rs : [{}]).forEach(r => linhas.push([t.codigo, t.nome, t.banco, t.promotora, t.convenio, t.operacao, t.prazoDe||'', t.prazoAte||'', fDataL(t.vigDe), fDataL(t.vigAte), +t.metaPerc||0, t.base||'financiado', tabCoef(t) || '', r.nome||'', +r.fixo||0, +r.perc||0, r.base||'', t.ativa===false || (t.vigAte && t.vigAte < hoje()) ? 'Inativa' : 'Ativa'])); });
   await baixarPlanilha('tabelas-de-convenio', [{nome:'Tabelas', linhas:[cab, ...linhas]}]); }
 
 /* importar tabelas */
-const IMP_COLS = ['id','nome','banco','promotora','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia','fim_vigencia','multiplicador','valor_base_multiplicador','nome_recebimento','valor_fixo_recebimento','percentual_recebimento','valor_base_recebimento'];
+const IMP_COLS = ['id','nome','banco','promotora','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia','fim_vigencia','multiplicador','valor_base_multiplicador','coeficiente','nome_recebimento','valor_fixo_recebimento','percentual_recebimento','valor_base_recebimento'];
 const IMP_OBRIG = ['nome','banco','produto','operacao','inicio_prazo','fim_prazo','inicio_vigencia'];
 function verImportTabelas(){ const r = S.impTab;
   abrirDrawer({tipo:'imp-tab'}, 'Importar tabelas de convênio', `
@@ -2967,9 +2967,10 @@ function verImportTabelas(){ const r = S.impTab;
       ${r.erros.length ? `<div class="warnbox" style="max-height:180px;overflow:auto">${r.erros.slice(0,100).map(e => `<div>Linha ${e.l}: ${h(e.m)}</div>`).join('')}</div>` : ''}
       ${r.ok.length ? `<div class="tablewrap" style="max-height:260px;overflow:auto;margin-top:8px"><table><thead><tr><th></th><th>Nome</th><th>Banco</th><th>Produto</th><th>Operação</th><th>Prazo</th><th>Vigência</th><th class="r">Mult.</th><th>Recebimentos</th></tr></thead><tbody>${r.ok.map(t => `<tr><td>${t.id && S.tabelas[t.id] ? '<span class="chip warn">Atualiza</span>' : '<span class="chip ok">Nova</span>'}</td><td>${h(t.nome)}</td><td>${h(t.banco)}</td><td>${h(t.convenio)}</td><td>${h(t.operacao)}</td><td class="num">${t.prazoDe}→${t.prazoAte}</td><td class="num">${fData(t.vigDe)}${t.vigAte?' → '+fData(t.vigAte):''}</td><td class="r num">${dec(t.metaPerc)}%</td><td>${t.recebimentos.map(x => h(x.nome)+': '+[x.fixo?money(x.fixo):'', x.perc?pc(x.perc):''].filter(Boolean).join(' + ')).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
         <div class="actions" style="margin-top:10px"><button class="btn pri" data-act="imp-confirmar">Importar ${r.ok.length} ${plural(r.ok.length,'tabela','tabelas')}</button></div>` : ''}</div>` : ''}`); }
-async function baixarModeloTabelas(){ await baixarPlanilha('modelo-importacao-tabelas', [{nome:'Tabelas', linhas:[IMP_COLS, ['', 'NOVO TX 1,80%', cad().bancos[0]||'', cad().promotoras[0]||'', cad().convenios[0]||'', cad().operacoes[0]||'', 96, 96, fDataL(hoje()), '', 50, 'liberado', 'Recebimento 1', 0, 6.5, 'liberado']]}]); }
+async function baixarModeloTabelas(){ await baixarPlanilha('modelo-importacao-tabelas', [{nome:'Tabelas', linhas:[IMP_COLS, ['', 'NOVO TX 1,80%', cad().bancos[0]||'', cad().promotoras[0]||'', cad().convenios[0]||'', cad().operacoes[0]||'', 96, 96, fDataL(hoje()), '', 50, 'liberado', '0,0230', 'Recebimento 1', 0, 6.5, 'liberado']]}]); }
 const achaCad = (lista, v) => { const n = norm(v); return n ? lista.find(x => norm(x)===n) || null : ''; };
 const lerData = v => { if(v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset()*60000).toISOString().slice(0,10); v = String(v||'').trim(); let m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/); if(m) return `${m[3].length===2 ? '20'+m[3] : m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ''; };
+const impCoef = v => typeof v==='number' ? String(v).replace('.',',') : String(v??'').trim().replace(/\s/g,'').replace(/^(\d+)\.(\d+)$/,'$1,$2');
 const lerNum = v => typeof v==='number' ? v : lerValor(String(v||'').replace('%',''));
 const BASE_IMP = {liberado:'liberado', valorliberado:'liberado', financiado:'financiado', valorfinanciado:'financiado', parcela:'parcela', valorparcela:'parcela', divida:'divida', valordadivida:'divida', valordivida:'divida'};
 function lerCSV(txt){ txt = String(txt).replace(/^\uFEFF/,''); const pl = txt.split(/\r?\n/)[0] || ''; const sep = (pl.match(/;/g)||[]).length >= (pl.match(/,/g)||[]).length ? ';' : ',';
@@ -2997,13 +2998,14 @@ async function lerArquivoTabelas(arq){ let linhas;
     const bMult = String(r.valor_base_multiplicador||'').trim() ? BASE_IMP[norm(r.valor_base_multiplicador)] : bRec; if(!bMult){ erros.push({l, m:'valor_base_multiplicador deve ser liberado, financiado, parcela ou divida'}); return; }
     let id = String(r.id||'').trim(); if(id){ const ex = S.tabelas['ec'+id] || S.tabelas[id] || Object.values(S.tabelas).find(t => String(t.codigo)===id); if(!ex){ erros.push({l, m:`id ${id} não existe; deixe vazio para criar nova`}); return; } id = ex.id; }
     const chave = id || [r.nome, banco, conv, oper, pd, pa, vigDe].join('|');
-    let t = grupos.get(chave); if(!t){ t = {id, nome:String(r.nome).trim(), banco:banco||'', promotora:prom||'', convenio:conv||'', operacao:oper||'', prazoDe:pd, prazoAte:pa, vigDe, vigAte, metaPerc:lerNum(r.multiplicador), base:bMult, recebimentos:[]}; grupos.set(chave, t); }
+    let t = grupos.get(chave); if(!t){ t = {id, nome:String(r.nome).trim(), banco:banco||'', promotora:prom||'', convenio:conv||'', operacao:oper||'', prazoDe:pd, prazoAte:pa, vigDe, vigAte, metaPerc:lerNum(r.multiplicador), base:bMult, coef:impCoef(r.coeficiente), recebimentos:[]}; grupos.set(chave, t); }
+    if(String(r.coeficiente??'').trim() && !tabCoef({coef:impCoef(r.coeficiente)})){ erros.push({l, m:'coeficiente inválido (use algo como 0,0230)'}); grupos.delete(chave); return; }
     const fixo = lerNum(r.valor_fixo_recebimento), perc = lerNum(r.percentual_recebimento);
     if(fixo || perc) t.recebimentos.push({nome:String(r.nome_recebimento||'').trim() || 'Recebimento ' + (t.recebimentos.length+1), fixo, perc, base:bRec, repasses:[]}); });
   S.impTab = {ok:[...grupos.values()], erros}; verImportTabelas(); }
 async function confirmarImportTabelas(){ const r = S.impTab; if(!r || !r.ok.length) return; const agora = new Date().toISOString(); let cod = Object.values(S.tabelas).reduce((m,x) => Math.max(m, +x.codigo||0), 0); let n = 0;
   for(const t of r.ok){ const ant = t.id ? S.tabelas[t.id] : null; const id = ant ? ant.id : novoId();
-    const doc = Object.assign(ant ? clone(ant) : {criadoEm:agora, ativa:true, comissaoPerc:0, codigo:++cod, origem:'importação'}, {id, nome:t.nome, banco:t.banco, promotora:t.promotora, convenio:t.convenio, operacao:t.operacao, prazoDe:t.prazoDe, prazoAte:t.prazoAte, vigDe:t.vigDe, vigAte:t.vigAte, metaPerc:t.metaPerc, base:t.base, atualizadoEm:agora},
+    const doc = Object.assign(ant ? clone(ant) : {criadoEm:agora, ativa:true, comissaoPerc:0, codigo:++cod, origem:'importação'}, {id, nome:t.nome, banco:t.banco, promotora:t.promotora, convenio:t.convenio, operacao:t.operacao, prazoDe:t.prazoDe, prazoAte:t.prazoAte, vigDe:t.vigDe, vigAte:t.vigAte, metaPerc:t.metaPerc, base:t.base, atualizadoEm:agora}, t.coef ? {coef:t.coef} : {},
       t.recebimentos.length || !ant ? {recebimentos:t.recebimentos.map(x => Object.assign({}, x, {repasses: ant ? ((recebDe(ant).find(y => y.nome===x.nome)||{}).repasses || []) : []}))} : {});
     try { await gravar('tabelas', id, doc); n++; } catch(e){ break; } }
   S.impTab = null; fecharDrawer(); toast(`${n} ${plural(n,'tabela importada','tabelas importadas')}.`); }
