@@ -397,7 +397,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.27</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.28</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -1256,7 +1256,7 @@ function tabelaServe(t, q){ if(!t || t.ativa===false) return false;
   if(q.prazo){ if(t.prazoDe && q.prazo < t.prazoDe) return false; if(t.prazoAte && q.prazo > t.prazoAte) return false; }
   if(q.data){ if(t.vigDe && q.data < t.vigDe) return false; if(t.vigAte && q.data > t.vigAte) return false; }
   return true; }
-const rotTabela = t => `${t.nome} · multiplicador ${pc(t.metaPerc||0)}${percRec(t) ? ' · recebe ' + pc(percRec(t)) : ''}`;
+const rotTabela = t => `${t.nome} · multiplicador ${pc(t.metaPerc||0)}${tabCoef(t) ? ' · coef. ' + String(tabCoef(t)).replace('.',',') : ''}${percRec(t) ? ' · recebe ' + pc(percRec(t)) : ''}`;
 function optsTabelas(q, sel){ const ts = Object.values(S.tabelas).filter(t => t.id===sel || tabelaServe(t, q)).sort((a,b) => (a.nome||'').localeCompare(b.nome||'','pt-BR'));
   return `<option value="">${ts.length ? 'Sem tabela (preencher à mão)' : 'Nenhuma tabela serve para esta proposta'}</option>` + ts.map(t => `<option value="${h(t.id)}"${t.id===sel?' selected':''}>${h(rotTabela(t))}</option>`).join(''); }
 function camposTabela(tid, antigo){ const t = S.tabelas[tid];
@@ -1271,7 +1271,15 @@ function atualizarTabelas(){ const q = lerFormProposta(); if(!q) return; const s
   const ok = atual && tabelaServe(S.tabelas[atual], q); sel.innerHTML = optsTabelas(q, ok ? atual : '');
   const n = sel.options.length - 1; $('#p_tabinfo').textContent = atual && !ok ? 'A tabela escolhida não serve mais para esses dados. Escolha outra.' : n ? `${n} ${plural(n,'tabela serve','tabelas servem')} para banco, operação, convênio, prazo e data informados.` : 'Cadastre tabelas em Comissionamento para preencher o multiplicador automaticamente.';
   if(!sel.value && atual) recalcProposta(); }
-function aplicarTabela(){ }
+// coeficiente da tabela de convênio: parcela ÷ coeficiente = valor financiado; financiado × coeficiente = parcela
+const tabCoef = t => { if(!t) return 0; const v = String(t.coef ?? '').trim(); if(!v) return 0; const n = Number(v.includes(',') ? v.replace(/\./g,'').replace(',','.') : v); return n > 0 && n < 1 ? n : 0; };
+function coefProposta(fonte){ const f = $('#fProposta'); if(!f) return; const k = tabCoef(S.tabelas[f.tabelaId.value]); if(!k) return;
+  const parc = lerValor(f.valorParcela.value), fin = lerValor(f.valorFinanciado.value);
+  if(fonte==='parcela'){ f.valorFinanciado.value = parc ? dec(Math.round(parc / k * 100) / 100) : ''; }
+  else if(fonte==='financiado'){ f.valorParcela.value = fin ? dec(Math.round(fin * k * 100) / 100) : ''; } }
+function aplicarTabela(tid){ const f = $('#fProposta'); if(!f) return; const k = tabCoef(S.tabelas[tid]);
+  const info = $('#p_tabinfo'); if(info && k) info.textContent = `Coeficiente ${String(k).replace('.',',')}: ao digitar a parcela, o valor financiado é calculado (e vice-versa).`;
+  if(!k) return; if(lerValor(f.valorParcela.value)) coefProposta('parcela'); else if(lerValor(f.valorFinanciado.value)) coefProposta('financiado'); recalcProposta(); }
 function recalcProposta(){ }
 
 /* ---------- Comissionamento: tabelas ---------- */
@@ -1313,11 +1321,11 @@ function cTabelas(){
     <span class="muted" style="font-size:12.5px;align-self:center">${l.length} de ${Object.keys(S.tabelas).length}</span>
   </div>
   ${podeSel() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
-  <div class="tablewrap"><table><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
+  <div class="tablewrap"><table><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th class="r">Coef.</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
   ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
     <td class="r num">${t.prazoDe||t.prazoAte ? `${t.prazoDe||'—'} → ${t.prazoAte||'—'}` : 'Todos'}</td><td class="num">${fData(t.vigDe)||'…'} → ${t.vigAte ? fData(t.vigAte) : 'Indefinido'}</td>
-    <td class="r num">${pc(t.metaPerc||0)}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
-   : `<tr><td colspan="${souMaster()?13:12}" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
+    <td class="r num">${pc(t.metaPerc||0)}</td><td class="r num">${tabCoef(t) ? String(tabCoef(t)).replace('.',',') : '<span class="muted">—</span>'}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
+   : `<tr><td colspan="${souMaster()?14:13}" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
   </tbody></table></div>`;
 }
 function cGrupos(){ const C = cad();
@@ -1369,6 +1377,7 @@ function formTabela(id, copiaDe, atualiza){
       <label class="f s2">Nome *<input type="text" name="nome" id="t_nome" value="${h(t.nome)}" placeholder="ex.: REFIN PORT VINCULADO TX 1,75%"></label>
       <label class="f">Prazo de / até<span style="display:flex;gap:6px"><input type="text" name="prazoDe" value="${h(t.prazoDe||'')}" inputmode="numeric" placeholder="1" aria-label="Prazo de"><input type="text" name="prazoAte" value="${h(t.prazoAte||'')}" inputmode="numeric" placeholder="120" aria-label="Prazo até"></span></label>
       <label class="f">Situação<select name="ativa"><option value="1"${t.ativa!==false?' selected':''}>Ativa</option><option value="0"${t.ativa===false?' selected':''}>Inativa</option></select></label>
+      <label class="f">Coeficiente<input type="text" name="coef" id="t_coef" value="${h(t.coef ?? '')}" inputmode="decimal" placeholder="ex.: 0,02230" title="Parcela para cada R$ 1,00 financiado. Na proposta: parcela ÷ coeficiente = financiado; financiado × coeficiente = parcela."></label>
       <label class="f">Vigência início<input type="date" name="vigDe" value="${h(t.vigDe)}"></label>
       <label class="f">Vigência fim<input type="date" name="vigAte" value="${h(t.vigAte)}"></label>
     </div>
@@ -1400,7 +1409,7 @@ async function salvarTabela(form){ const f = new FormData(form); const id = form
   if(f.get('vigDe') && f.get('vigAte') && f.get('vigDe') > f.get('vigAte')){ toast('A vigência inicial é depois da final.', true); return; }
   const recs = lerRecs(form); const codigo = ant.codigo || (Object.values(S.tabelas).reduce((m,x) => Math.max(m, +x.codigo||0), 0) + 1);
   const t = Object.assign(clone(ant) || {}, { id, codigo, nome, banco:f.get('banco')||'', promotora:f.get('promotora')||'', convenio:f.get('convenio')||'', operacao:f.get('operacao')||'', prazoDe:pd, prazoAte:pa,
-    vigDe:f.get('vigDe')||'', vigAte:f.get('vigAte')||'', ativa:f.get('ativa')!=='0', base:f.get('base')||'financiado', metaPerc:lerValor(f.get('metaPerc')), recebimentos:recs, comissaoPerc:0,
+    vigDe:f.get('vigDe')||'', vigAte:f.get('vigAte')||'', ativa:f.get('ativa')!=='0', base:f.get('base')||'financiado', metaPerc:lerValor(f.get('metaPerc')), coef:String(f.get('coef')||'').trim().replace('.',','), recebimentos:recs, comissaoPerc:0,
     obs:String(f.get('obs')||'').trim(), criadoEm:ant.criadoEm || new Date().toISOString(), atualizadoEm:new Date().toISOString() });
   if(orig){ t.atualizaDe = orig.id; }
   try { await gravar('tabelas', id, t);
@@ -3189,6 +3198,7 @@ document.addEventListener('input', ev => {
   else if(['sm_parc','sm_coef1','sm_lib','sm_coef2'].includes(t.id)){ calcSim(); }
   else if(t.id==='ft_q'){ S.ft.q = t.value; render(); }
   else if(t.id==='t_meta' || t.id==='t_com'){ exemploTabela(); }
+  else if(t.closest && t.closest('#fProposta') && (t.name==='valorParcela' || t.name==='valorFinanciado')){ coefProposta(t.name==='valorParcela' ? 'parcela' : 'financiado'); recalcProposta(); }
   else if(t.closest && t.closest('#fProposta') && ['p_mult','p_comp'].concat([]).includes(t.id) || (t.closest && t.closest('#fProposta') && ['valorFinanciado','valorLiberado','valorDivida'].includes(t.name))) recalcProposta();
   else if(t.closest && t.closest('#fProposta') && t.name==='prazo') atualizarTabelas();
 });
