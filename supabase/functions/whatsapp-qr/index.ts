@@ -8,6 +8,8 @@
 //   { acao:'sair', conta_id }    -> desconecta o celular
 //   { acao:'apagar', conta_id }  -> desconecta e apaga a instância (as conversas ficam)
 //   { acao:'fotos', conta_id, numeros:[...] } -> { fotos: { numero: url|null } } (qualquer usuário da empresa)
+//   { acao:'reimportar', conta_id, pagina } -> relê as mensagens guardadas no servidor (5 mil por chamada) e importa
+//                                    as que faltam; devolve { proxima, paginas, novas } (a tela chama até acabar)
 //   { acao:'historico', conta_id } -> liga o histórico completo e desconecta; ao ler o QR de novo,
 //                                    o WhatsApp manda as conversas antigas (evento MESSAGES_SET), que entram encerradas
 // Avisos da Evolution: POST ?t=<senha>&i=<instância> com { event, instance, data }
@@ -34,6 +36,18 @@ async function chamar(evo: Evo, caminho: string, metodo = "GET", corpo?: unknown
 }
 const EVENTOS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "MESSAGES_SET", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
 const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+// Telefone e código LID da mensagem. O WhatsApp esconde o número de muitos contatos atrás de um código
+// ("123@lid"); às vezes manda o telefone junto (remoteJidAlt). Sem telefone, a conversa fica guardada pelo código.
+function quem(d: any) {
+  const key = d?.key ?? {};
+  const jid = String(key.remoteJid ?? "");
+  const alt = String(key.remoteJidAlt ?? key.senderPn ?? d?.senderPn ?? "");
+  if (jid.endsWith("@lid")) return { jid, lid: jid, fone: alt && !alt.endsWith("@lid") ? soDig(alt) : "" };
+  return { jid, lid: alt.endsWith("@lid") ? alt : "", fone: soDig(jid) };
+}
+const ignorar = (jid: string) => !jid || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter");
+// Número para mandar pela Evolution: telefone só com dígitos ou o código "@lid" inteiro
+const numEvo = (w: unknown) => String(w ?? "").includes("@") ? String(w) : soDig(w);
 const estadoDe = (j: any) => String(j?.instance?.state ?? j?.state ?? "").toLowerCase();
 
 Deno.serve(async (req) => {
@@ -93,7 +107,7 @@ Deno.serve(async (req) => {
       return resp({ ok: true, estado: est });
     }
     if (b.acao === "fotos") {
-      const nums = (Array.isArray(b.numeros) ? b.numeros : []).map(soDig).filter(Boolean).slice(0, 25);
+      const nums = (Array.isArray(b.numeros) ? b.numeros : []).map(numEvo).filter(Boolean).slice(0, 25);
       const fotos: Record<string, string | null> = {};
       await Promise.all(nums.map(async (n: string) => {
         try {
@@ -103,6 +117,22 @@ Deno.serve(async (req) => {
         } catch { fotos[n] = null; }
       }));
       return resp({ ok: true, fotos });
+    }
+    if (b.acao === "reimportar") {
+      const ini = Math.max(1, Number(b.pagina ?? 1) | 0);
+      let paginas = 0, novas = 0, lidas = 0, proxima: number | null = null;
+      for (let p = ini; p < ini + 5; p++) {
+        const r = await chamar(evo, `/chat/findMessages/${inst}`, "POST", { page: p, offset: 1000 });
+        if (!r.ok) return resp({ erro: msgEvo(r) }, 502);
+        const recs = r.j?.messages?.records ?? [];
+        paginas = Number(r.j?.messages?.pages ?? 0);
+        if (!recs.length) { proxima = null; break; }
+        lidas += recs.length;
+        novas += (await importar(conta.phone_number_id, recs)).novas;
+        proxima = p < paginas ? p + 1 : null;
+        if (!proxima) break;
+      }
+      return resp({ ok: true, proxima, paginas, lidas, novas });
     }
     if (b.acao === "historico") {
       // 1) histórico completo ligado  2) aviso das mensagens antigas ligado  3) desconecta para ler o QR de novo
@@ -186,9 +216,13 @@ const metaPayload = (pn: string, contatos: unknown[], mensagens: unknown[], stat
 async function mensagem(conta: any, pn: string, d: any) {
   try {
     const key = d?.key ?? {};
-    const jid = String(key.remoteJid ?? "");
-    if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) return;
-    const fone = soDig(jid.endsWith("@lid") ? (key.remoteJidAlt ?? key.senderPn ?? d?.senderPn ?? "") : jid);
+    const q = quem(d);
+    if (ignorar(q.jid)) return;
+    let fone = q.fone;
+    if (q.lid) {
+      const { data: w, error: el } = await admin.rpc("wa_qr_lid", { p_pn: pn, p_lid: q.lid, p_fone: q.fone || null });
+      if (!el && w) fone = String(w);
+    }
     if (!fone) return;
     const id = String(key.id ?? "");
     const msg = d?.message ?? {};
@@ -200,7 +234,7 @@ async function mensagem(conta: any, pn: string, d: any) {
       const { data: ja } = await admin.from("wa_mensagens").select("id").eq("wamid", id).maybeSingle();
       if (ja) return;
       const { data: conv } = await admin.from("wa_conversas").select("id,wa_id").eq("conta_id", conta.id);
-      const c = (conv ?? []).find((x: any) => soDig(x.wa_id).slice(-8) === fone.slice(-8));
+      const c = (conv ?? []).find((x: any) => x.wa_id === fone) ?? (fone.includes("@") ? null : (conv ?? []).find((x: any) => !String(x.wa_id).includes("@") && soDig(x.wa_id).slice(-8) === fone.slice(-8)));
       if (!c) return;
       const txt = textoDe(msg) || "(mensagem enviada pelo celular)";
       await admin.rpc("wa_registrar_auto", { p_conversa: c.id, p_texto: txt, p_wamid: id, p_erro: null, p_autor: "celular" });
@@ -252,23 +286,24 @@ async function importar(pn: string, lista: any[]) {
   const itens: Record<string, unknown>[] = [];
   for (const d of lista) {
     const key = d?.key ?? {};
-    const jid = String(key.remoteJid ?? "");
-    if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
-    const fone = soDig(jid.endsWith("@lid") ? (key.remoteJidAlt ?? key.senderPn ?? d?.senderPn ?? "") : jid);
+    const q = quem(d);
+    if (ignorar(q.jid)) continue;
+    const fone = q.fone, lid = q.lid;
     const msg = d?.message ?? {};
-    if (!fone || !key.id || msg.protocolMessage || msg.senderKeyDistributionMessage || msg.reactionMessage) continue;
+    if ((!fone && !lid) || !key.id || msg.protocolMessage || msg.senderKeyDistributionMessage || msg.reactionMessage) continue;
     const texto = textoHistorico(msg);
     if (!texto) continue;
-    itens.push({ fone, nome: key.fromMe ? null : (d?.pushName ?? null), id: String(key.id), dir: key.fromMe ? "saida" : "entrada",
+    itens.push({ fone: fone || null, lid: lid || null, nome: key.fromMe ? null : (d?.pushName ?? null), id: String(key.id), dir: key.fromMe ? "saida" : "entrada",
       texto, ts: Number(d?.messageTimestamp?.low ?? d?.messageTimestamp ?? 0) || null });
   }
   let novas = 0;
   for (let i = 0; i < itens.length; i += 400) {
     const { data, error } = await admin.rpc("wa_importar_historico", { p_pn: pn, p_itens: itens.slice(i, i + 400) });
-    if (error) { console.error("qr historico", error); return; }
+    if (error) { console.error("qr historico", error); break; }
     novas += Number(data ?? 0);
   }
   console.log(`qr historico ${pn}: ${lista.length} recebidas, ${itens.length} validas, ${novas} novas`);
+  return { validas: itens.length, novas };
 }
 
 function textoHistorico(msg: any): string {
@@ -295,7 +330,7 @@ function textoDe(msg: any) {
 async function enviarTexto(conta: any, conversa: string, para: string, texto: string, autor: string) {
   const evo = await evoDe(conta.empresa_id);
   if (!evo) return;
-  const r = await chamar(evo, `/message/sendText/${String(conta.phone_number_id).slice(3)}`, "POST", { number: soDig(para), text: texto });
+  const r = await chamar(evo, `/message/sendText/${String(conta.phone_number_id).slice(3)}`, "POST", { number: numEvo(para), text: texto });
   await admin.rpc("wa_registrar_auto", { p_conversa: conversa, p_texto: texto, p_wamid: r.j?.key?.id ?? null,
     p_erro: r.ok ? null : { message: msgEvo(r) }, p_autor: autor });
 }

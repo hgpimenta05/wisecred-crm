@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
   if (ehQr(prep)) {
     const texto = String(b.texto ?? "").trim();
     if (!texto) return qrFim(prep, { ok: false, status: 400, j: { message: "Modelo sem texto para enviar por este número." } });
-    const corpo: Record<string, unknown> = { number: soDig(prep.para), text: texto };
+    const corpo: Record<string, unknown> = { number: numEvo(prep.para), text: texto };
     if (b.responde_a) corpo.quoted = { key: { id: b.responde_a } };
     return qrFim(prep, await evoChamar(prep, "sendText", corpo));
   }
@@ -86,10 +86,10 @@ async function enviarMidia(usuario: any, b: Record<string, any>) {
   if (e2 || !link?.signedUrl) return falhar({ message: "Arquivo não encontrado no servidor. Anexe de novo." });
   if (ehQr(prep)) {
     const t = prep.tipo as string;
-    if (t === "audio") return qrFim(prep, await evoChamar(prep, "sendWhatsAppAudio", { number: soDig(prep.para), audio: link.signedUrl }));
-    if (t === "sticker") return qrFim(prep, await evoChamar(prep, "sendSticker", { number: soDig(prep.para), sticker: link.signedUrl }));
+    if (t === "audio") return qrFim(prep, await evoChamar(prep, "sendWhatsAppAudio", { number: numEvo(prep.para), audio: link.signedUrl }));
+    if (t === "sticker") return qrFim(prep, await evoChamar(prep, "sendSticker", { number: numEvo(prep.para), sticker: link.signedUrl }));
     return qrFim(prep, await evoChamar(prep, "sendMedia", {
-      number: soDig(prep.para), mediatype: t === "sticker" ? "image" : t, mimetype: b.midia?.mime ?? undefined,
+      number: numEvo(prep.para), mediatype: t === "sticker" ? "image" : t, mimetype: b.midia?.mime ?? undefined,
       caption: prep.legenda ?? undefined, media: link.signedUrl, fileName: prep.nome ?? undefined,
     }));
   }
@@ -142,8 +142,8 @@ async function enviarEspecial(usuario: any, b: Record<string, any>) {
   });
   if (e1) return resp({ erro: e1.message }, 400);
   if (ehQr(prep)) {
-    const n = soDig(prep.para);
-    if (b.reacao) return qrFim(prep, await evoChamar(prep, "sendReaction", { key: { remoteJid: n + "@s.whatsapp.net", fromMe: false, id: respondeA }, reaction: texto }));
+    const n = numEvo(prep.para);
+    if (b.reacao) return qrFim(prep, await evoChamar(prep, "sendReaction", { key: { remoteJid: n.includes("@") ? n : n + "@s.whatsapp.net", fromMe: false, id: respondeA }, reaction: texto }));
     if (b.contato) {
       const c = (dados as any).contatos[0];
       return qrFim(prep, await evoChamar(prep, "sendContact", { number: n, contact: [{ fullName: c.name.formatted_name, wuid: c.phones[0].wa_id, phoneNumber: c.phones[0].phone }] }));
@@ -171,6 +171,8 @@ async function enviarEspecial(usuario: any, b: Record<string, any>) {
 
 // ---------- número ligado por QR Code (Evolution API num servidor próprio) ----------
 const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+// Contato com número escondido pelo WhatsApp: manda para o código "...@lid" inteiro
+const numEvo = (w: unknown) => String(w ?? "").includes("@") ? String(w) : soDig(w);
 const ehQr = (prep: any) => String(prep?.phone_number_id ?? "").startsWith("qr:");
 async function evoChamar(prep: any, rota: string, corpo: unknown) {
   const { data: conta } = await admin.from("wa_contas").select("empresa_id").eq("phone_number_id", prep.phone_number_id).maybeSingle();

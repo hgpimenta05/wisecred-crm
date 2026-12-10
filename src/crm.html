@@ -397,7 +397,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.26</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.27</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -713,7 +713,10 @@ function render(){
   if(S.aviso) html += `<div class="banner">${h(S.aviso)}</div>`;
   if(!pode(ROTA_MOD[rota]||rota, 'ver')){ const u = meuUsuario(); html += `<div class="panel"><div class="body empty">${u && u.semCadastro ? 'Seu e-mail ainda não está cadastrado como usuário. Peça ao master para cadastrar você em Empresa › Usuários.' : u && u.bloqueado ? 'Seu acesso está bloqueado. Fale com o master.' : 'Seu grupo de acesso não permite ver esta tela, ou está fora do horário liberado.'}</div></div>`; }
   else html += ({conversas: () => window.vConversas ? window.vConversas() : '<div class="panel"><div class="body empty">A central de conversas do WhatsApp ainda não está ligada nesta versão.</div></div>', alertas:vAlertas, painel:vPainel, clientes:vClientes, propostas:vPropostas, esteira:vEsteira, atendimento:vAtendimento, relatorios:vRelatorios, comissao:vComissao, financeiro:vFinanceiro, admin:vAdmin, empresa:vEmpresa})[rota]();
+  // Áudio tocando (ou pausado no meio) não pode ser recriado: a tela redesenha a cada aviso e cortava o áudio no começo
+  const audios = [...$('#main').querySelectorAll('audio[data-wa-img]')].filter(a => !a.paused || a.currentTime > 0);
   $('#main').innerHTML = html; try { aplicarOrdem(); } catch(e){} try { cssLarguras(); } catch(e){}
+  audios.forEach(a => { const novo = $('#main').querySelector(`audio[data-wa-img="${CSS.escape(a.dataset.waImg)}"]`); if(novo) novo.replaceWith(a); });
   if(foco){ const el = document.getElementById(foco.id); if(el){ el.focus(); try{ if(foco.s!=null) el.setSelectionRange(foco.s, foco.e); }catch(e){} } }
 }
 

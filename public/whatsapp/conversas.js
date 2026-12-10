@@ -20,7 +20,10 @@ const aviso = (m, erro) => (window.toast ? window.toast(m, erro) : alert(m));
 const redesenha = () => window.render && window.render();
 const st = () => window.S || {};
 const eu = () => (st().meLogin || '').toLowerCase();
-const fone = w => { const d = String(w||'').replace(/\D/g,''); let n = d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
+// Contato com número escondido pelo WhatsApp (código "...@lid"): não mostra o código como se fosse telefone
+const ehLid = w => /@lid$/.test(String(w||''));
+const foneReal = w => ehLid(w) ? '' : w;
+const fone = w => { if(ehLid(w)) return 'Número oculto'; const d = String(w||'').replace(/\D/g,''); let n = d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
   if(n.length === 10 && /[6-9]/.test(n[2])) n = n.slice(0,2) + '9' + n.slice(2); // a Meta às vezes omite o 9 do celular
   return n.length === 11 ? `(${n.slice(0,2)}) ${n.slice(2,7)}-${n.slice(7)}` : n.length === 10 ? `(${n.slice(0,2)}) ${n.slice(2,6)}-${n.slice(6)}` : d; };
 const hora = iso => { if(!iso) return ''; const d = new Date(iso), hoje = new Date();
@@ -883,7 +886,7 @@ function blocoQr(){
     <div class="wa-acoes"><button class="btn" data-act="wa-evo-salvar">Salvar servidor</button>
     ${pronto ? `<input data-wa-evo="nome" value="${esc(E.nome||'')}" placeholder="Nome (ex.: Comercial 2)" style="max-width:200px"><button class="btn pri" data-act="wa-qr-novo"${E.ocupado?' disabled':''}>Conectar número por QR Code</button>` : ''}</div>
     ${qrs.map(c => { const s = ST[c.qr_status] || ['Sem informação','#6b7280']; return `<div class="wa-qrlin"><b>${esc(c.nome)}</b>${c.numero_exibicao ? ' · ' + esc(c.numero_exibicao) : ''} ${chipSt(s)}
-      <span class="wa-acoes">${c.qr_status !== 'open' ? `<button class="btn" data-act="wa-qr-ver" data-id="${c.id}">Mostrar QR Code</button>` : ''}<button class="btn" data-act="wa-qr-hist" data-id="${c.id}" title="Traz para o CRM as conversas que já estavam no celular">Importar histórico do celular</button><button class="btn" data-act="wa-qr-sair" data-id="${c.id}">Desconectar</button><button class="lnk" data-act="wa-qr-apagar" data-id="${c.id}">Remover</button></span></div>`; }).join('')}
+      <span class="wa-acoes">${c.qr_status !== 'open' ? `<button class="btn" data-act="wa-qr-ver" data-id="${c.id}">Mostrar QR Code</button>` : ''}<button class="btn" data-act="wa-qr-hist" data-id="${c.id}" title="Traz para o CRM as conversas que já estavam no celular">Importar histórico do celular</button><button class="btn" data-act="wa-qr-reimp" data-id="${c.id}" title="Relê as mensagens que o servidor já recebeu do celular e traz as conversas que ficaram de fora">Buscar conversas que faltaram</button><button class="btn" data-act="wa-qr-sair" data-id="${c.id}">Desconectar</button><button class="lnk" data-act="wa-qr-apagar" data-id="${c.id}">Remover</button></span></div>`; }).join('')}
     ${E.qr ? `<div class="wa-qrimg"><img src="${E.qr.startsWith('data:') ? E.qr : 'data:image/png;base64,' + E.qr}" alt="QR Code"><p>No celular: WhatsApp Business › ⋮ › <b>Dispositivos conectados</b> › <b>Conectar dispositivo</b> e aponte para este código. Ele muda a cada poucos segundos.</p><button class="lnk" data-act="wa-qr-fechar">Fechar</button></div>` : ''}
   </div>`;
 }
@@ -962,7 +965,7 @@ function contatosDisp(){
       return { telefone:(l[pl.fone]||'').replace(/\D/g,''), nome: pl.nome >= 0 ? (l[pl.nome]||'') : '', extra }; }).filter(x => x.telefone); }
   if(n.fonte === 'colar') return n.colar.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => { const [f, ...r] = l.split(/[;,\t]/); return { telefone:f.replace(/\D/g,''), nome:r.join(' ').trim() }; }).filter(x => x.telefone);
   if(n.fonte === 'conversas') return WA.conversas.filter(c => (!n.tag || (c.etiquetas||[]).includes(n.tag)) && (!n.etapa || (etapaDe(c)||{}).id === n.etapa))
-    .map(c => ({ telefone:c.wa_id, nome:nomeConv(c), cliente_id:c.cliente_id || null }));
+    .map(c => ({ telefone:foneReal(c.wa_id), nome:nomeConv(c), cliente_id:c.cliente_id || null })).filter(x => x.telefone);
   return Object.keys(n.sel).filter(id => n.sel[id] && cls[id]).map(id => ({ telefone:foneCliente(cls[id]), nome:cls[id].nome || '', cliente_id:id })).filter(x => x.telefone);
 }
 function clientesFiltrados(){
@@ -1267,7 +1270,7 @@ window.WA_ACTS = {
     el.disabled = false;
     const conv = String((cli && cli.convenio) || '').toUpperCase();
     window.abrirSimuladorConsignado({ convenio: conv.includes('SIAPE') ? 'SIAPE' : conv.includes('INSS') ? 'INSS' : undefined,
-      nome: nomeConv(c), telefone: c.wa_id, clienteId: c.cliente_id || null, conversaId: id, arquivos,
+      nome: nomeConv(c), telefone: foneReal(c.wa_id), clienteId: c.cliente_id || null, conversaId: id, arquivos,
       enviar: async texto => { const ok = await enviar({ conversa_id:id, texto }); if(ok) await abrir(id); return !!ok; } }); },
   'wa-evo-salvar': async el => { const E = WA.evo; const url = (E.url ?? WA.cfg.evolution_url ?? '').trim().toLowerCase().replace(/\/+$/, '');
     if(url && !/^https:\/\/[a-z0-9.-]+$/.test(url)) return aviso('Endereço inválido. Use algo como https://123-45-67-89.sslip.io', true);
@@ -1295,6 +1298,18 @@ window.WA_ACTS = {
     const d = await chamarQr({ acao:'qr', conta_id:id });
     if(d && d.qr){ WA.evo.qr = d.qr; redesenha(); vigiarQr(id); aviso('Leia o QR Code. O histórico chega em alguns minutos depois de conectar.'); }
     else { redesenha(); aviso('Desconectado. Clique em "Mostrar QR Code" para ler de novo.'); } },
+  'wa-qr-reimp': async el => {
+    if(!confirm('Buscar no servidor as conversas do celular que ainda não entraram no CRM?\n\nEntram como conversas encerradas, sem enviar nada aos clientes. Pode levar alguns minutos.')) return;
+    const id = el.dataset.id; el.disabled = true; let pagina = 1, novas = 0, voltas = 0;
+    try {
+      while(pagina && voltas++ < 100){
+        el.textContent = `Buscando… ${novas} mensagens novas`;
+        const d = await chamarQr({ acao:'reimportar', conta_id:id, pagina }); if(!d) break;
+        novas += d.novas || 0; pagina = d.proxima;
+      }
+    } finally { el.disabled = false; el.textContent = 'Buscar conversas que faltaram'; }
+    aviso(novas ? `${novas} mensagens antigas entraram no CRM (conversas encerradas).` : 'Nada novo: todas as conversas guardadas no servidor já estão no CRM.');
+    WA.carregado = false; redesenha(); },
   'wa-qr-fechar': () => { WA.evo.qr = null; clearInterval(WA._qrT); redesenha(); },
   'wa-qr-sair': async el => { if(!confirm('Desconectar este WhatsApp do CRM? Para voltar, é só escanear o QR Code de novo.')) return;
     const id = el.dataset.id; if(await chamarQr({ acao:'sair', conta_id:id })){ const c = WA.contas.find(x => x.id === id); if(c) c.qr_status = 'close'; aviso('Desconectado.'); redesenha(); } },
@@ -1573,7 +1588,7 @@ function painelCliente(c){
   return `<div class="wa-painel"><b>${atual ? 'Trocar o cliente desta conversa' : 'Ligar a um cliente do CRM'}</b>
     <small>Depois de ligado, a conversa mostra as propostas, o retorno agendado e as tarefas do cliente, e as próximas conversas deste número já chegam ligadas a ele.</small>
     ${atual ? `<div class="wa-faixa cinza wa-faixa-rt"><span>Ligada a <b>${esc(atual.nome || '')}</b> ${cpfCurto(atual.cpf)}</span><span><button class="lnk" data-act="wa-cli-desligar">Desligar</button></span></div>` : ''}
-    <label>Buscar por nome, CPF ou telefone<input data-wa-f="cliq" data-wa-redraw value="${esc(f.cliq == null ? fone(c.wa_id) : f.cliq)}" placeholder="Ex.: Maria, 123.456 ou 35 99999"></label>
+    <label>Buscar por nome, CPF ou telefone<input data-wa-f="cliq" data-wa-redraw value="${esc(f.cliq == null ? (foneReal(c.wa_id) ? fone(c.wa_id) : '') : f.cliq)}" placeholder="Ex.: Maria, 123.456 ou 35 99999"></label>
     <div class="wa-enc">${pelo.map(x => `<button class="btn${x.id === c.cliente_id ? ' pri' : ''}" data-act="wa-cli-escolher" data-id="${esc(x.id)}">${esc(x.nome || 'Sem nome')} <small>${cpfCurto(x.cpf)} ${esc(fone(foneCliente(x)))}</small></button>`).join('') || '<small>Nenhum cliente encontrado. Digite pelo menos 2 letras do nome ou 4 números do CPF ou telefone.</small>'}</div>
     <div class="wa-acoes">${typeof gravar === 'function' ? `<button class="btn" data-act="wa-acao" data-v="dados">+ Cadastrar cliente novo</button>` : ''}<button class="btn" data-act="wa-acao" data-v="">Fechar</button></div></div>`;
 }
