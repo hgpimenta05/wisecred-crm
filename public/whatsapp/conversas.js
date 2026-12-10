@@ -240,6 +240,25 @@ function listaFiltrada(funil){
 }
 const proxRetorno = c => (retornosDe(c.id)[0] || {}).quando || '9';
 
+// Menu lateral do modo WhatsApp (o CRM troca o menu dele por este enquanto a tela de Conversas está aberta)
+window.waMenu = function(){
+  if(!window.sb || !WA.carregado || !WA.contas.length || foraDoAcesso()) return '';
+  const tela = WA.config ? 'config' : WA.cad ? 'cad' : WA.nova ? 'nova' : WA.modo;
+  const it = (id, attrs, svg, txt, badge) => `<a href="#conversas" class="${tela === id ? 'on' : ''}" ${attrs}><svg viewBox="0 0 24 24">${svg}</svg><span>${txt}</span>${badge ? `<b class="wa-bolha">${badge}</b>` : ''}</a>`;
+  const naoLidas = WA.conversas.filter(c => c.status !== 'encerrada' && c.nao_lidas).length;
+  const tar = WA.temTarefas ? WA.tarefas.filter(t => t.responsavel === eu()).length : 0;
+  return [
+    it('lista', 'data-act="wa-ver" data-v="lista"', '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"/>', 'Conversas', naoLidas),
+    WA.etapas.length ? it('funil', 'data-act="wa-ver" data-v="funil"', '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/>', 'Funil') : '',
+    WA.temTarefas ? it('tarefas', 'data-act="wa-ver" data-v="tarefas"', '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>', 'Tarefas', tar) : '',
+    WA.temRecados ? it('recados', 'data-act="wa-ver" data-v="recados"', '<path d="M4 5h16v11H8l-4 4z"/>', 'Recados', recadosNaoLidos()) : '',
+    it('rel', 'data-act="wa-ver" data-v="rel"', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', 'Relatórios'),
+    podeDisp() ? it('disp', 'data-act="wa-ver" data-v="disp"', '<path d="M3 11l18-7-7 18-2-8z"/>', 'Disparos') : '',
+    it('cad', 'data-act="wa-cad"', '<path d="M4 6h10M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>', 'Ajustes do atendimento'),
+    souMaster() ? it('config', 'data-act="wa-config"', '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>', 'Configurar WhatsApp') : '',
+    it('nova', 'data-act="wa-nova"', '<path d="M12 5v14M5 12h14"/>', 'Nova conversa'),
+  ].join('');
+};
 window.vConversas = function(){
   if(!window.sb) return `<div class="head"><div><h1>Conversas</h1><p>O WhatsApp aparece aqui quando o sistema estiver no servidor próprio, com login.</p></div></div>`;
   if(!WA.carregado){ carregar(); return `<div class="head"><div><h1>Conversas</h1><p>Carregando…</p></div></div>`; }
@@ -252,7 +271,7 @@ window.vConversas = function(){
   if(WA.contas.some(k => k.tipo === 'qr')) pedirFotos();
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
   return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
-    <div class="actions">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
+    <div class="actions wa-acts">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
   ${avisoSaude()}
   <div class="wa-barra-eu">${WA.temCfg ? `<span class="wa-eu">${ponto(eu())}<select data-wa-status aria-label="Meu status">${[['online','Online'],['ausente','Ausente']].map(([k,t]) => `<option value="${k}"${WA.meuStatus===k?' selected':''}>${t}</option>`).join('')}</select></span>` : ''}
     <button class="btn ic${WA.som ? ' on' : ''}" data-act="wa-som" title="${WA.som ? 'Desligar' : 'Ligar'} som e aviso de mensagem nova">${WA.som ? '🔔' : '🔕'}</button>
@@ -2033,6 +2052,7 @@ document.addEventListener('mousedown', ev => { if(ev.target.closest && ev.target
 document.addEventListener('click', ev => { if(WA.sug && !ev.target.closest('.wa-sug, [data-wa-txt], .wa-raio')) fecharSug(); });
 
 const CSS = `<style>
+html.modo-wa .wa-acts{display:none}html.modo-wa .wa{height:calc(100vh - 96px)}
 .wa{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100vh - 170px);min-height:460px;border:1px solid var(--line,#dce1e9);border-radius:10px;overflow:hidden;background:var(--surface,#fff)}
 .wa-lista{display:flex;flex-direction:column;border-right:1px solid var(--line,#dce1e9);min-height:0}
 .wa-lista input[type=search]{margin:10px;width:calc(100% - 20px)}

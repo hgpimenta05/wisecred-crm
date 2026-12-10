@@ -48,6 +48,10 @@ a{color:var(--accent)}
 .navlist a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;text-decoration:none;color:var(--nav-ink);font-weight:600;font-family:var(--f-display);font-size:13.5px;position:relative}
 .navlist a:hover{background:rgba(255,255,255,.06);color:#fff}
 .navlist a.on{background:linear-gradient(90deg,rgba(37,249,182,.18),rgba(37,249,182,.04));color:#3EF2B9}
+.navwa{display:none} html.modo-wa .navwa{display:flex} html.modo-wa #navlist,html.modo-wa .topbar{display:none!important}
+.navwa .wa-voltar{margin-bottom:10px;border:1px solid rgba(255,255,255,.16);color:#fff}.navwa .wa-voltar:hover{background:rgba(255,255,255,.08)}
+.navwa a .wa-bolha{margin-left:auto}
+html.modo-wa main{padding-block:14px 16px;gap:10px}
 .navlist a.on::before{content:"";position:absolute;left:-4px;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--laranja)}
 .navlist svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .navfoot{margin-top:auto;font-size:12px;color:var(--nav-muted);padding-inline:6px;display:flex;flex-direction:column;gap:4px}
@@ -397,7 +401,8 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#admin" data-r="admin"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg><span>Administrativo</span></a>
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.29</div></div>
+    <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.30</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -715,7 +720,13 @@ function render(){
   else html += ({conversas: () => window.vConversas ? window.vConversas() : '<div class="panel"><div class="body empty">A central de conversas do WhatsApp ainda não está ligada nesta versão.</div></div>', alertas:vAlertas, painel:vPainel, clientes:vClientes, propostas:vPropostas, esteira:vEsteira, atendimento:vAtendimento, relatorios:vRelatorios, comissao:vComissao, financeiro:vFinanceiro, admin:vAdmin, empresa:vEmpresa})[rota]();
   // Áudio tocando (ou pausado no meio) não pode ser recriado: a tela redesenha a cada aviso e cortava o áudio no começo
   const audios = [...$('#main').querySelectorAll('audio[data-wa-img]')].filter(a => !a.paused || a.currentTime > 0);
-  $('#main').innerHTML = html; try { aplicarOrdem(); } catch(e){} try { cssLarguras(); } catch(e){}
+  $('#main').innerHTML = html;
+  // Modo WhatsApp: no lugar do menu do CRM entram os menus do WhatsApp e a barra de cima some (conversa maior)
+  const modoWa = rota==='conversas' && typeof window.waMenu==='function' && pode('atendimento','ver');
+  const menuWa = modoWa ? window.waMenu() : '';
+  document.documentElement.classList.toggle('modo-wa', !!menuWa);
+  $('#navwa').innerHTML = menuWa ? `<a href="#painel" class="wa-voltar" title="Voltar para o CRM"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7M8 12h13"/></svg><span>Voltar ao CRM</span></a>${menuWa}` : '';
+  try { aplicarOrdem(); } catch(e){} try { cssLarguras(); } catch(e){}
   audios.forEach(a => { const novo = $('#main').querySelector(`audio[data-wa-img="${CSS.escape(a.dataset.waImg)}"]`); if(novo) novo.replaceWith(a); });
   if(foco){ const el = document.getElementById(foco.id); if(el){ el.focus(); try{ if(foco.s!=null) el.setSelectionRange(foco.s, foco.e); }catch(e){} } }
 }
