@@ -34,7 +34,29 @@ async function chamar(evo: Evo, caminho: string, metodo = "GET", corpo?: unknown
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, j };
 }
-const EVENTOS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "MESSAGES_SET", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
+const EVENTOS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "MESSAGES_SET", "CONNECTION_UPDATE", "QRCODE_UPDATED",
+  "LABELS_EDIT", "LABELS_ASSOCIATION", "CONTACTS_UPSERT"];
+// Cores das etiquetas do WhatsApp Business (o WhatsApp manda só o número da cor)
+const CORES = ["#ff9485", "#64c4ff", "#ffd429", "#dfaef0", "#99b6c1", "#55ccb3", "#ff9dff", "#d3a91d", "#6d7cce", "#d7e752",
+  "#00d0e2", "#ffc5c7", "#93ceac", "#f74848", "#00a0f2", "#83e422", "#ffaf04", "#b5ebff", "#9ba6ff", "#9368cf"];
+const corDe = (c: unknown) => typeof c === "string" && c.startsWith("#") ? c : CORES[Number(c ?? 0) % CORES.length] ?? null;
+// Etiquetas e nomes da agenda do celular (servidor -> CRM)
+async function sincronizar(evo: Evo, inst: string, pn: string) {
+  const out = { etiquetas: 0, nomes: 0 };
+  const lb = await chamar(evo, `/label/findLabels/${inst}`);
+  for (const l of Array.isArray(lb.j) ? lb.j : []) {
+    if (!l?.name) continue;
+    await admin.rpc("wa_qr_etiqueta", { p_pn: pn, p_nome: l.name, p_cor: corDe(l.color) }); out.etiquetas++;
+  }
+  const ct = await chamar(evo, `/chat/findContacts/${inst}`, "POST", { where: {} });
+  const itens = (Array.isArray(ct.j) ? ct.j : []).filter((c: any) => c?.pushName && !ignorar(String(c.remoteJid ?? "")))
+    .map((c: any) => ({ chat: String(c.remoteJid), nome: String(c.pushName) }));
+  for (let i = 0; i < itens.length; i += 500) {
+    const { data } = await admin.rpc("wa_qr_nomes", { p_pn: pn, p_itens: itens.slice(i, i + 500) });
+    out.nomes += Number(data ?? 0);
+  }
+  return out;
+}
 const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
 // Telefone e código LID da mensagem. O WhatsApp esconde o número de muitos contatos atrás de um código
 // ("123@lid"); às vezes manda o telefone junto (remoteJidAlt). Sem telefone, a conversa fica guardada pelo código.
@@ -121,6 +143,13 @@ Deno.serve(async (req) => {
     if (b.acao === "reimportar") {
       const ini = Math.max(1, Number(b.pagina ?? 1) | 0);
       let paginas = 0, novas = 0, lidas = 0, proxima: number | null = null;
+      let sinc: { etiquetas: number; nomes: number } | null = null;
+      if (ini === 1) {
+        // liga os avisos de etiquetas e agenda e já traz o que o servidor tem
+        await chamar(evo, `/webhook/set/${inst}`, "POST", { webhook: {
+          enabled: true, url: `${URL_SB}/functions/v1/whatsapp-qr?t=${evo.webhook}&i=${inst}`, byEvents: false, base64: true, events: EVENTOS } });
+        sinc = await sincronizar(evo, inst, conta.phone_number_id);
+      }
       for (let p = ini; p < ini + 5; p++) {
         const r = await chamar(evo, `/chat/findMessages/${inst}`, "POST", { page: p, offset: 1000 });
         if (!r.ok) return resp({ erro: msgEvo(r) }, 502);
@@ -132,7 +161,8 @@ Deno.serve(async (req) => {
         proxima = p < paginas ? p + 1 : null;
         if (!proxima) break;
       }
-      return resp({ ok: true, proxima, paginas, lidas, novas });
+      if (!proxima) await sincronizar(evo, inst, conta.phone_number_id); // nomes de novo, agora com as conversas novas
+      return resp({ ok: true, proxima, paginas, lidas, novas, sinc });
     }
     if (b.acao === "historico") {
       // 1) histórico completo ligado  2) aviso das mensagens antigas ligado  3) desconecta para ler o QR de novo
@@ -196,6 +226,23 @@ async function aviso(req: Request, url: URL) {
     const antigas = lista.filter((d: any) => Number(d?.messageTimestamp ?? Infinity) < limite);
     if (antigas.length) tarefas.push(importar(pn, antigas));
     for (const d of lista) if (!antigas.includes(d)) tarefas.push(mensagem(conta, pn, d));
+  } else if (ev === "labels.edit") {
+    const l = p.data ?? {};
+    if (l.name && !l.deleted) await admin.rpc("wa_qr_etiqueta", { p_pn: pn, p_nome: l.name, p_cor: corDe(l.color) });
+  } else if (ev === "labels.association") {
+    const a = p.data ?? {};
+    const chat = String(a.chatId ?? a.association?.chatId ?? ""), id = String(a.labelId ?? a.association?.labelId ?? "");
+    const evo = await evoDe(conta.empresa_id);
+    if (evo && chat && id) {
+      const lb = await chamar(evo, `/label/findLabels/${inst}`);
+      const l = (Array.isArray(lb.j) ? lb.j : []).find((x: any) => String(x.id) === id);
+      if (l?.name) await admin.rpc("wa_qr_etiquetar", { p_pn: pn, p_chat: chat, p_nome: l.name, p_add: String(a.type ?? "add") !== "remove" });
+    }
+  } else if (ev === "contacts.upsert") {
+    // Agenda do celular: o nome salvo vira o nome da conversa
+    const lista = (Array.isArray(p.data) ? p.data : [p.data]).filter((c: any) => c?.pushName && c?.remoteJid && !ignorar(String(c.remoteJid)))
+      .map((c: any) => ({ chat: String(c.remoteJid), nome: String(c.pushName) }));
+    if (lista.length) tarefas.push(admin.rpc("wa_qr_nomes", { p_pn: pn, p_itens: lista }) as unknown as Promise<unknown>);
   } else if (ev === "messages.update") {
     const lista = Array.isArray(p.data) ? p.data : [p.data];
     const mapa: Record<string, string> = { SERVER_ACK: "sent", DELIVERY_ACK: "delivered", READ: "read", PLAYED: "read", ERROR: "failed" };

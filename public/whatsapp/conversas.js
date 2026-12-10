@@ -1319,15 +1319,16 @@ window.WA_ACTS = {
     else { redesenha(); aviso('Desconectado. Clique em "Mostrar QR Code" para ler de novo.'); } },
   'wa-qr-reimp': async el => {
     if(!confirm('Buscar no servidor as conversas do celular que ainda não entraram no CRM?\n\nEntram como conversas encerradas, sem enviar nada aos clientes. Pode levar alguns minutos.')) return;
-    const id = el.dataset.id; el.disabled = true; let pagina = 1, novas = 0, voltas = 0;
+    const id = el.dataset.id; el.disabled = true; let pagina = 1, novas = 0, voltas = 0, sinc = null;
     try {
       while(pagina && voltas++ < 100){
         el.textContent = `Buscando… ${novas} mensagens novas`;
         const d = await chamarQr({ acao:'reimportar', conta_id:id, pagina }); if(!d) break;
-        novas += d.novas || 0; pagina = d.proxima;
+        novas += d.novas || 0; pagina = d.proxima; if(d.sinc) sinc = d.sinc;
       }
     } finally { el.disabled = false; el.textContent = 'Buscar conversas que faltaram'; }
-    aviso(novas ? `${novas} mensagens antigas entraram no CRM (conversas encerradas).` : 'Nada novo: todas as conversas guardadas no servidor já estão no CRM.');
+    aviso((novas ? `${novas} mensagens antigas entraram no CRM (conversas encerradas).` : 'Nada novo: todas as conversas guardadas no servidor já estão no CRM.')
+      + (sinc ? ` Etiquetas do WhatsApp: ${sinc.etiquetas}. Nomes atualizados: ${sinc.nomes}.` : ''));
     WA.carregado = false; redesenha(); },
   'wa-qr-fechar': () => { WA.evo.qr = null; clearInterval(WA._qrT); redesenha(); },
   'wa-qr-sair': async el => { if(!confirm('Desconectar este WhatsApp do CRM? Para voltar, é só escanear o QR Code de novo.')) return;
