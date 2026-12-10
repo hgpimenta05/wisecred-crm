@@ -86,6 +86,10 @@ async function conferirSaude(){
   }
   WA.saude = res; redesenha();
 }
+// Modo WhatsApp: a área das conversas ocupa exatamente o resto da tela (a página não rola mais para cima e para baixo)
+function alturaWa(){ const w = document.querySelector('.wa'); if(!w) return;
+  const top = Math.round(w.getBoundingClientRect().top + window.scrollY); document.documentElement.style.setProperty('--wa-top', top + 'px'); }
+window.addEventListener('resize', () => requestAnimationFrame(alturaWa));
 function avisoSaude(){
   const itens = [];
   Object.entries(WA.saude || {}).forEach(([id, s]) => { const c = WA.contas.find(x => x.id === id);
@@ -302,12 +306,13 @@ window.vConversas = function(){
   requestAnimationFrame(carregarImgs);
   if(WA.contas.some(k => k.tipo === 'qr')) pedirFotos();
   const lista = listaFiltrada(); const naoLidas = WA.conversas.reduce((s,c) => s + (c.status!=='encerrada' ? c.nao_lidas : 0), 0);
-  return `${CSS}<div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
+  requestAnimationFrame(alturaWa);
+  return `${CSS}<div class="wa-cab"><div class="head"><div><h1>Conversas</h1><p>${naoLidas ? `${naoLidas} ${naoLidas===1?'mensagem não lida':'mensagens não lidas'}` : 'Tudo lido'} · ${WA.contas.map(c => esc(c.numero_exibicao || c.nome)).join(', ')}</p></div>
     <div class="actions wa-acts">${WA.modo !== 'lista' ? `<button class="btn" data-act="wa-ver" data-v="lista">Ver conversas</button>` : ''}${WA.etapas.length && WA.modo !== 'funil' ? `<button class="btn" data-act="wa-ver" data-v="funil">Ver funil</button>` : ''}${WA.modo !== 'rel' ? `<button class="btn" data-act="wa-ver" data-v="rel">Relatórios</button>` : ''}${WA.modo !== 'disp' && podeDisp() ? `<button class="btn" data-act="wa-ver" data-v="disp">Disparos</button>` : ''}${WA.temTarefas && WA.modo !== 'tarefas' ? `<button class="btn" data-act="wa-ver" data-v="tarefas">Tarefas${WA.tarefas.filter(t => t.responsavel === eu()).length ? ` (${WA.tarefas.filter(t => t.responsavel === eu()).length})` : ''}</button>` : ''}${WA.temRecados && WA.modo !== 'recados' ? `<button class="btn" data-act="wa-ver" data-v="recados">Recados${recadosNaoLidos() ? ` <b class="wa-bolha">${recadosNaoLidos()}</b>` : ''}</button>` : ''}<button class="btn" data-act="wa-cad">Ajustes do atendimento</button>${souMaster() ? `<button class="btn" data-act="wa-config">Configurar WhatsApp</button>` : ''}<button class="btn pri" data-act="wa-nova">Nova conversa</button></div></div>
-  ${avisoSaude()}
   <div class="wa-barra-eu">${WA.temCfg ? `<span class="wa-eu">${ponto(eu())}<select data-wa-status aria-label="Meu status">${[['online','Online'],['ausente','Ausente']].map(([k,t]) => `<option value="${k}"${WA.meuStatus===k?' selected':''}>${t}</option>`).join('')}</select></span>` : ''}
     <button class="btn ic${WA.som ? ' on' : ''}" data-act="wa-som" title="${WA.som ? 'Desligar' : 'Ligar'} som e aviso de mensagem nova">${WA.som ? '🔔' : '🔕'}</button>
-    ${WA.equipe.length && WA.temCfg ? `<span class="wa-online">${WA.equipe.filter(p => statusDe(p.login) !== 'offline').map(p => `<span>${ponto(p.login)}${esc(p.nome.split(' ')[0])}</span>`).join('') || '<small>Ninguém online</small>'}</span>` : ''}</div>
+    ${WA.equipe.length && WA.temCfg ? `<span class="wa-online">${WA.equipe.filter(p => statusDe(p.login) !== 'offline').map(p => `<span>${ponto(p.login)}${esc(p.nome.split(' ')[0])}</span>`).join('') || '<small>Ninguém online</small>'}</span>` : ''}</div></div>
+  ${avisoSaude()}
   ${WA.modo === 'tarefas' && !WA.cad && !WA.config ? telaTarefas() : WA.modo === 'recados' && !WA.cad && !WA.config ? telaRecados() : WA.modo === 'disp' && !WA.cad && !WA.config ? telaDisp() : WA.modo === 'rel' && !WA.cad && !WA.config ? telaRel() : WA.modo === 'funil' && WA.etapas.length && !WA.cad && !WA.config ? telaFunil() : `<div class="wa">
     <aside class="wa-lista">
       ${filtroNum()}
@@ -2193,7 +2198,8 @@ document.addEventListener('mousedown', ev => { if(ev.target.closest && ev.target
 document.addEventListener('click', ev => { if(WA.sug && !ev.target.closest('.wa-sug, [data-wa-txt], .wa-raio')) fecharSug(); });
 
 const CSS = `<style>
-html.modo-wa .wa-acts{display:none}html.modo-wa .wa{height:calc(100vh - 96px)}
+html.modo-wa .wa-acts{display:none}html.modo-wa .wa{height:calc(100vh - var(--wa-top, 96px) - 16px);min-height:360px}@media (max-width:760px){html.modo-wa .wa{height:auto}}
+html.modo-wa .wa-cab{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap}html.modo-wa .wa-cab .head{margin:0;flex:none}html.modo-wa .wa-cab .head>div:first-child{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}html.modo-wa .wa-cab h1{font-size:20px;margin:0}html.modo-wa .wa-cab .head p{margin:0}html.modo-wa .wa-cab .wa-barra-eu{margin:0}
 .wa{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100vh - 170px);min-height:460px;border:1px solid var(--line,#dce1e9);border-radius:10px;overflow:hidden;background:var(--surface,#fff)}
 .wa-lista{display:flex;flex-direction:column;border-right:1px solid var(--line,#dce1e9);min-height:0}
 .wa-lista input[type=search]{margin:10px;width:calc(100% - 20px)}
