@@ -2402,9 +2402,11 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-crm-at{border:1px solid var(--line,#dce1e9);border-radius:8px;padding:6px 10px;margin:6px 0}
 .wa-saude{margin:0 0 10px}
 </style>`;
-})();
 // Janela de emojis/figurinhas fecha com Esc ou clicando fora dela (como no WhatsApp Web)
 document.addEventListener('mousedown', ev => { if(!WA.emoji) return; const t = ev.target;
   if(t.closest && (t.closest('.wa-emo-pop') || t.closest('[data-act="wa-emoji"]') || t.closest('[data-wa-txt]'))) return;
   WA.emoji = false; redesenha(); });
-document.addEventListener('keydown', ev => { if(ev.key === 'Escape' && WA.emoji && !WA.sug){ WA.emoji = false; redesenha(); } });
+window.addEventListener('keydown', ev => { if((ev.key === 'Escape' || ev.key === 'Esc') && WA.emoji && !WA.sug){ ev.preventDefault(); WA.emoji = false; redesenha(); } }, true);
+// Voltou a digitar na mensagem: a janela some sozinha
+document.addEventListener('input', ev => { if(WA.emoji && ev.target.matches && ev.target.matches('[data-wa-txt]')){ WA.emoji = false; redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x && document.activeElement !== x){ const p = x.value.length; x.focus(); x.setSelectionRange(p, p); } }); } });
+})();
