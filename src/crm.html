@@ -173,6 +173,8 @@ tr.sel td{background:var(--sel, rgba(37,99,235,.08))}
 .lin{display:grid;gap:6px 10px;align-items:end}
 .lin.ct{grid-template-columns:1.2fr 1.1fr 1fr 1.6fr auto}
 .lin.rf{grid-template-columns:2fr 1.2fr auto}
+.lin.pc{grid-template-columns:1.4fr 1.2fr .9fr .8fr 1fr auto}
+@media (max-width:620px){ .lin.pc{grid-template-columns:1fr 1fr} }
 .rlist{display:flex;flex-direction:column;gap:8px}
 .fshead{display:flex;align-items:center;gap:10px;margin-bottom:8px;border-bottom:1px solid var(--line);padding-bottom:6px}.fshead>h3{margin:0;padding:0!important;border:0!important}.rec .fshead{border:0;padding:0}
 .rec{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
@@ -188,6 +190,15 @@ tr.sel td{background:var(--sel, rgba(37,99,235,.08))}
 @media print{ .nav,.subtabs,.filters,.actions,.banner{display:none!important} .app{display:block} }
 th .ico-rel{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;vertical-align:middle}
 .rel{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12.5px;color:var(--muted)}.rel .ico-rel{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.rel.velho{color:var(--warn)}
+/* v0.9.41: pesquisa de tabela na proposta (nome em cima, observações em letra menor embaixo) */
+.tabpick{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tplist{position:absolute;z-index:30;left:0;right:0;top:58px;max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:4px}
+.tplist button{all:unset;display:block;box-sizing:border-box;width:100%;cursor:pointer;padding:6px 10px;border-radius:6px;color:var(--ink)}
+.tplist button:hover,.tplist button.on,.tplist button:focus-visible{background:var(--surface-2)}
+.tplist .tpn{font-size:13px;font-weight:600}.tplist .tpm{font-size:11.5px;color:var(--muted);font-weight:400}
+.tplist .tpo,.tabobs{display:block;font-size:11.5px;color:var(--muted);white-space:pre-line;line-height:1.35}
+.tplist .tpmais{padding:6px 10px;font-size:12px;color:var(--muted)}
+.tobs{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px;color:var(--muted);font-weight:400;white-space:pre-line;line-height:1.3}
 .rowmenu{position:fixed;z-index:80;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column;min-width:170px}
 .rowmenu button{all:unset;cursor:pointer;padding:8px 12px;border-radius:6px;font-size:13.5px;color:var(--ink)}.rowmenu button:hover,.rowmenu button:focus-visible{background:var(--surface-2)}.rowmenu button.danger{color:var(--bad)}
 .datasbox{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px 12px;align-items:end}
@@ -402,7 +413,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
     <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.40</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.41</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -494,7 +505,7 @@ const DIAS_PARADA = 5;
 /* ---------- estado ---------- */
 const S = { bonus:{}, campanhas:{}, atendimentos:{}, lancamentos:{}, usuarios:{}, comunicados:{}, sub:{}, f:{ usu:{q:''}, at:{camp:''}, imp:{conv:'',uf:'',idDe:'',idAte:'',semProp:false}, atr:{nivel:'por',status:'',camp:'',de:'',ate:''},
   de:{nivel:'vendedor',met:'financiado',cat:'validas',de:hoje().slice(0,8)+'01',ate:'',vend:'',loja:'',banco:'',conv:'',oper:'',prom:''}, rk:{nivel:'vendedor',met:'financiado',cat:'validas',de:hoje().slice(0,8)+'01',ate:'',vend:'',loja:'',banco:'',conv:'',oper:'',prom:''},
-  vd:{mes:'',met:'financiado',vend:'',loja:''}, bon:{tipo:'',vend:'',cat:'',de:'',ate:''}, ep:{nivel:'vendedor',de:hoje().slice(0,8)+'01',ate:'',sel:''}, org:{mes:''}, fin:{tipo:'',sit:'',conta:'',met:'',cat:'',loja:'',de:'',ate:''}, ext:{conta:'',de:'',ate:''} }, clientes:{}, propostas:{}, borderos:{}, metas:{}, materiais:{}, tabelas:{}, documentos:{}, pastaAberta:{}, ft:{q:'',banco:'',conv:'',prom:'',oper:'',st:'',dref:'cad',de:'',ate:''}, cadDoc:null, adm:'bancos', mesMeta:hoje().slice(0,7), imp:null, modo:'carregando', aviso:'', meId:null, meNome:'', nomes:{}, pedidos:new Set(),
+  vd:{mes:'',met:'financiado',vend:'',loja:''}, bon:{tipo:'',vend:'',cat:'',de:'',ate:''}, ep:{nivel:'vendedor',de:hoje().slice(0,8)+'01',ate:'',sel:''}, org:{mes:''}, fin:{tipo:'',sit:'',conta:'',met:'',cat:'',loja:'',de:'',ate:''}, ext:{conta:'',de:'',ate:''} }, clientes:{}, propostas:{}, borderos:{}, metas:{}, materiais:{}, tabelas:{}, documentos:{}, pastaAberta:{}, ft:{q:'',banco:'',conv:'',prom:'',oper:'',prazo:'',st:'',dref:'cad',de:'',ate:''}, cadDoc:null, adm:'bancos', mesMeta:hoje().slice(0,7), imp:null, modo:'carregando', aviso:'', meId:null, meNome:'', nomes:{}, pedidos:new Set(),
   periodo:'30d', fp:{q:'',status:'',banco:'',vend:'',de:'',ate:'',loja:'',prom:'',conv:'',oper:'',dref:'data',doc:'',averb:'',comis:'',bord:'',alerta:'',part:'',cli:''}, qCli:'', fc:{idDe:'',idAte:'',aniv:'',conv:''}, com:'tabelas', rep:{de:'',ate:'',cat:'paga'}, est:{banco:'',vend:''}, selCli:new Set(), selTab:new Set(), drawer:null, armado:null };
 const cad = () => { const c = S.cadDoc || {}; const o = {}; for(const k in CAD_PADRAO){ const p = CAD_PADRAO[k]; o[k] = Array.isArray(p) ? (Array.isArray(c[k]) ? c[k] : p) : (c[k] && typeof c[k]==='object' && !Array.isArray(c[k]) ? c[k] : p); } return o; };
 const catDe = st => (cad().status.find(x => x.nome===st) || {cat:'andamento'}).cat;
@@ -1160,7 +1171,7 @@ function formProposta(id, cliPre){
         <label class="f">Promotora<select name="promotora">${opts(C.promotoras, p.promotora||'', 'Selecione')}</select></label>
         <label class="f">Produto<select name="convenio" id="p_conv">${opts(C.convenios, p.convenio || (cli && cli.convenio) || '', 'Selecione')}</select></label>
         <label class="f">Operação *<select name="operacao" required>${opts(C.operacoes, p.operacao||'', 'Selecione')}</select></label>
-        <label class="f s2">Tabela do convênio<select name="tabelaId" id="p_tab">${optsTabelas(p, p.tabelaId)}</select><span class="muted" id="p_tabinfo" style="font-size:12px"></span></label>
+        <div class="s2 tabpick"><label class="f">Tabela do convênio<input type="search" id="p_tabq" autocomplete="off" placeholder="Pesquisar tabela (nome, banco ou observação)" value="${h(p.tabelaId && S.tabelas[p.tabelaId] ? S.tabelas[p.tabelaId].nome : (p.tabela||''))}" role="combobox" aria-expanded="false" aria-controls="p_tablist"></label><select name="tabelaId" id="p_tab" hidden>${optsTabelas(p, p.tabelaId)}</select><div class="tplist" id="p_tablist" role="listbox" hidden></div><span class="tabobs" id="p_tabobs"></span><span class="muted" id="p_tabinfo" style="font-size:12px"></span></div>
         <label class="f s2">Origem da venda<select name="origemVenda">${opts(C.origens, p.origemVenda || (cli && cli.origem) || '', 'Selecione')}</select></label>
       </div>
     </div>
@@ -1185,11 +1196,33 @@ function formProposta(id, cliPre){
         ${id ? '' : `<label class="f s2">Status inicial<select name="status">${opts(C.status.map(s=>s.nome), C.status[0] && C.status[0].nome)}</select></label>`}
       </div>
     </div>
+    <div class="fs" id="p_portbox"${ehPort(p) ? '' : ' hidden'}><div class="fshead"><h3>Dados da portabilidade</h3><button type="button" class="btn sm" data-act="add-portc">+ Adicionar contrato</button></div>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Para unificar parcelas, adicione um contrato para cada um que vai ser portado. A soma das parcelas e dos saldos vai para Valor parcela e Valor dívida.</p>
+      <datalist id="dl_bancos">${cad().bancos.map(b => `<option value="${h(b)}"></option>`).join('')}</datalist>
+      <div id="p_portcs" style="display:flex;flex-direction:column;gap:8px">${(Array.isArray(p.portContratos) && p.portContratos.length ? p.portContratos : [{}]).map(linhaPortC).join('')}</div>
+      <div class="muted" id="p_porttot" style="font-size:12.5px;margin-top:6px">${totPortTxt(p.portContratos)}</div></div>
     <div class="fs"><h3>Observações da proposta</h3><textarea name="obs" aria-label="Observações da proposta">${h(p.obs)}</textarea></div>
     <div class="formfoot"><button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn pri" type="submit">${id?'Salvar alterações':'Cadastrar'}</button></div>
   </form>`);
   atualizarTabelas();
 }
+/* v0.9.41: portabilidade com mais de um contrato (unificação de parcelas) */
+const ehPort = p => /port/i.test((p && p.operacao) || '') || (p && p.portabilidade)==='Sim' || !!(p && Array.isArray(p.portContratos) && p.portContratos.length);
+function linhaPortC(c){ c=c||{}; return `<div class="lin pc">
+  <label class="f">Banco de origem<input type="text" name="pc_banco" list="dl_bancos" value="${h(c.banco)}" autocomplete="off"></label>
+  <label class="f">Nº do contrato<input type="text" name="pc_num" value="${h(c.contrato)}"></label>
+  <label class="f">Parcela (R$)<input type="text" name="pc_parc" value="${c.parcela?dec(c.parcela):''}" inputmode="decimal"></label>
+  <label class="f">Parcelas restantes<input type="text" name="pc_rest" value="${h(c.restantes||'')}" inputmode="numeric"></label>
+  <label class="f">Saldo devedor (R$)<input type="text" name="pc_saldo" value="${c.saldo?dec(c.saldo):''}" inputmode="decimal"></label>
+  <button type="button" class="iconbtn" data-act="rm-portc" aria-label="Remover contrato" style="margin-bottom:6px">✕</button></div>`; }
+function lerPortC(form){ const v = (r, n) => (r.querySelector('[name='+n+']')||{}).value || '';
+  return [...form.querySelectorAll('.lin.pc')].map(r => ({ banco:v(r,'pc_banco').trim(), contrato:v(r,'pc_num').trim(), parcela:lerValor(v(r,'pc_parc')), restantes:parseInt(dig(v(r,'pc_rest')),10)||0, saldo:lerValor(v(r,'pc_saldo')) }))
+    .filter(c => c.banco || c.contrato || c.parcela || c.restantes || c.saldo); }
+const somaPort = (l, k) => Math.round((l||[]).reduce((a,c) => a + (+c[k]||0), 0) * 100) / 100;
+function totPortTxt(l){ l = l || []; if(!l.length) return ''; return `${l.length} ${plural(l.length,'contrato','contratos')} · parcelas ${money(somaPort(l,'parcela'))} · saldo ${money(somaPort(l,'saldo'))}`; }
+function atualizarPortTot(somar){ const f = $('#fProposta'); if(!f) return; const l = lerPortC(f); $('#p_porttot').textContent = totPortTxt(l); if(!somar) return;
+  const sp = somaPort(l,'parcela'), ss = somaPort(l,'saldo'); if(ss) f.valorDivida.value = dec(ss); if(sp){ f.valorParcela.value = dec(sp); coefProposta('parcela'); } }
+function mostrarPortBox(){ const f = $('#fProposta'), box = $('#p_portbox'); if(!f || !box) return; const ver = ehPort({operacao:f.operacao.value, portabilidade:f.portabilidade.value}) || lerPortC(f).length > 0; box.hidden = !ver; }
 function alertaCliente(c){ if(!c) return ''; const m=[]; if(c.listaNegra) m.push('está na lista negra'); if(c.falecido) m.push('está marcado como falecido'); return m.length ? `<div class="warnbox">Atenção: este cliente ${m.join(' e ')}.</div>` : ''; }
 function optsBenef(c, sel){ const bs = (c && c.beneficios) || []; return `<option value="">${bs.length?'—':'Cliente sem benefício cadastrado'}</option>` + bs.map(b => { const v = b.numero; return `<option value="${h(v)}" data-conv="${h(b.convenio)}"${v===sel?' selected':''}>${h([b.convenio,b.numero].filter(Boolean).join(' · '))}</option>`; }).join(''); }
 const acharCliPorRotulo = txt => { txt = String(txt||'').trim(); if(!txt) return null; const d = dig(txt);
@@ -1203,7 +1236,7 @@ async function salvarProposta(form){
   const campos = { clienteId:cli.id, beneficio:f.get('beneficio')||'', convenio:f.get('convenio')||'', data:f.get('data')||hoje(), banco:f.get('banco'), promotora:f.get('promotora')||'', operacao:f.get('operacao'),
     tabela:String(f.get('tabela')||'').trim(), numProposta:String(f.get('numProposta')||'').trim(), numContrato:String(f.get('numContrato')||'').trim(),
     valorFinanciado:lerValor(f.get('valorFinanciado')), valorDivida:lerValor(f.get('valorDivida')), valorLiberado:lerValor(f.get('valorLiberado')), valorParcela:lerValor(f.get('valorParcela')),
-    prazo:parseInt(dig(f.get('prazo')),10)||0, ...camposTabela(f.get('tabelaId')||'', antigo), loja:f.get('loja')||'', vendedor:f.get('vendedor')||'', participante:f.get('participante')||'', origemVenda:f.get('origemVenda')||'', portabilidade:f.get('portabilidade')||'', obs:String(f.get('obs')||'').trim(), atualizadoEm:agora };
+    prazo:parseInt(dig(f.get('prazo')),10)||0, ...camposTabela(f.get('tabelaId')||'', antigo), loja:f.get('loja')||'', vendedor:f.get('vendedor')||'', participante:f.get('participante')||'', origemVenda:f.get('origemVenda')||'', portabilidade:f.get('portabilidade')||'', portContratos:($('#p_portbox') && !$('#p_portbox').hidden) ? lerPortC(form) : ((antigo && antigo.portContratos) || []), obs:String(f.get('obs')||'').trim(), atualizadoEm:agora };
   let p;
   if(antigo){ p = Object.assign(clone(antigo), campos); logEdicao(antigo, p); }
   else { const st = f.get('status') || (cad().status[0]||{}).nome || 'Digitada'; const cod = propostasArr().reduce((m,x)=>Math.max(m, +x.codigo||0), 0) + 1;
@@ -1242,6 +1275,7 @@ function verProposta(id){
       ${dd('Valor financiado', money(p.valorFinanciado), true)}${dd('Dívida / portado', p.valorDivida?money(p.valorDivida):'', true)}${dd('Valor liberado', money(p.valorLiberado), true)}${dd('Parcela × prazo', p.valorParcela ? money(p.valorParcela)+' × '+(p.prazo||'—') : '', true)}
       ${dd('Base do multiplicador', (BASES[p.baseTipo||'financiado']||'') + ' · ' + money(baseValor(p)))}${dd('% de meta', p.multiplicador ? pc(p.multiplicador) : '', true)}${dd('Multiplicador', money(multiplicado(p)), true)}${dd('Comissão prevista', money(comissao(p)), true)}${dd('Repasse do vendedor', grupoDe(p.vendedor) ? money(repasse(p)) + ' · ' + grupoDe(p.vendedor) : 'Vendedor sem grupo de repasse')}${dd('Origem da venda', p.origemVenda)}${dd('Portabilidade?', p.portabilidade)}${dd('Digitada em', fDataHora(p.criadoEm))}${dd('Data averbação', fData(p.dataAverbacao))}${dd('Data pgto cliente', fData(p.dataPagamento))}${dd('Data conclusão', fData(p.dataConclusao))}${dd('Data cancelado', fData(p.dataCancelado))}${dd('Data pgto. portabilidade', fData(p.dataPgtoPort))}${dd('Data digitação banco', fData(p.dataDigBanco))}${dd('Documentação', p.docOk ? 'OK' : 'Pendente')}${dd('Comissão recebida', comRec(p) ? money(comRec(p)) + (p.dataComissao ? ' até ' + fData(p.dataComissao) : '') : '')}${dd('Estornado', estornado(p) ? money(estornado(p)) : '')}${dd('Repasse pago', repPago(p) ? money(repPago(p)) : '')}${dd('Vendedor participante', p.participante)}${dd('Avaliação', p.avaliacao ? estrelas(+p.avaliacao.nota) + (p.avaliacao.obs ? ' · ' + p.avaliacao.obs : '') : '')}
     </dl>
+    ${Array.isArray(p.portContratos) && p.portContratos.length ? `<div><h3 style="margin-bottom:6px">Contratos da portabilidade</h3><div class="tablewrap"><table><thead><tr><th>Banco de origem</th><th>Nº do contrato</th><th class="r">Parcela</th><th class="r">Restantes</th><th class="r">Saldo devedor</th></tr></thead><tbody>${p.portContratos.map(c => `<tr><td>${h(c.banco)}</td><td class="mono">${h(c.contrato)}</td><td class="r num">${c.parcela?money(c.parcela):''}</td><td class="r num">${c.restantes||''}</td><td class="r num">${c.saldo?money(c.saldo):''}</td></tr>`).join('')}${p.portContratos.length > 1 ? `<tr><td colspan="2"><b>Total</b></td><td class="r num"><b>${money(somaPort(p.portContratos,'parcela'))}</b></td><td></td><td class="r num"><b>${money(somaPort(p.portContratos,'saldo'))}</b></td></tr>` : ''}</tbody></table></div></div>` : ''}
     ${p.obs ? `<div><h3 style="margin-bottom:6px">Observações</h3><p style="margin:0;white-space:pre-wrap">${h(p.obs)}</p></div>` : ''}
         <div><h3 style="margin-bottom:10px">Histórico de status</h3><div class="hlist">${hist.map(histCard).join('')}</div></div>`);
 }
@@ -1313,7 +1347,34 @@ function lerFormProposta(){ const f = $('#fProposta'); if(!f) return null; retur
 function atualizarTabelas(){ const q = lerFormProposta(); if(!q) return; const sel = $('#p_tab'); const atual = sel.value;
   const ok = atual && tabelaServe(S.tabelas[atual], q); sel.innerHTML = optsTabelas(q, ok ? atual : '');
   const n = sel.options.length - 1; $('#p_tabinfo').textContent = atual && !ok ? 'A tabela escolhida não serve mais para esses dados. Escolha outra.' : n ? `${n} ${plural(n,'tabela serve','tabelas servem')} para banco, operação, convênio, prazo e data informados.` : 'Cadastre tabelas em Comissionamento para preencher o multiplicador automaticamente.';
-  if(!sel.value && atual) recalcProposta(); }
+  if(!sel.value && atual) recalcProposta(); tabPickSinc(); }
+/* v0.9.41: pesquisa de tabela. O select #p_tab (escondido) continua sendo o valor do formulário. */
+function tabPickSinc(){ const sel = $('#p_tab'), q = $('#p_tabq'), ob = $('#p_tabobs'); if(!sel || !q) return; const t = S.tabelas[sel.value];
+  if(document.activeElement!==q) q.value = t ? t.nome : ''; if(ob) ob.textContent = t && t.obs ? t.obs : ''; }
+function tabPickLista(abrir){ const box = $('#p_tablist'), inp = $('#p_tabq'), sel = $('#p_tab'); if(!box || !inp) return;
+  if(!abrir){ box.hidden = true; inp.setAttribute('aria-expanded','false'); return; }
+  const q = lerFormProposta() || {}; const termos = semAc(inp.value).split(/\s+/).filter(Boolean);
+  const atual = S.tabelas[sel.value]; const buscaIgualAtual = atual && semAc(inp.value)===semAc(atual.nome);
+  const ts = Object.values(S.tabelas).filter(t => tabelaServe(t, q)).filter(t => { if(buscaIgualAtual || !termos.length) return true; const txt = semAc([t.nome, t.banco, t.promotora, t.operacao, t.convenio, t.obs, t.codigo].join(' ')); return termos.every(x => txt.includes(x)); })
+    .sort((a,b) => (a.nome||'').localeCompare(b.nome||'','pt-BR'));
+  const MAX = 80; const mostra = ts.slice(0, MAX);
+  box.innerHTML = `<button type="button" role="option" data-act="p-tab-esc" data-id="">${ts.length ? '<span class="tpm">Sem tabela (preencher à mão)</span>' : '<span class="tpm">Nenhuma tabela encontrada. Escolha para preencher à mão.</span>'}</button>`
+    + mostra.map(t => `<button type="button" role="option" data-act="p-tab-esc" data-id="${h(t.id)}"${t.id===sel.value?' class="on" aria-selected="true"':''}><span class="tpn">${h(t.nome)}</span> <span class="tpm">· ${h([t.banco, t.operacao].filter(Boolean).join(' · '))}${t.prazoDe||t.prazoAte ? ' · ' + (t.prazoDe||'…') + ' a ' + (t.prazoAte||'…') + 'x' : ''} · multiplicador ${pc(t.metaPerc||0)}</span>${t.obs ? `<span class="tpo">${h(t.obs)}</span>` : ''}</button>`).join('')
+    + (ts.length > MAX ? `<div class="tpmais">Mais ${ts.length - MAX} ${plural(ts.length - MAX,'tabela','tabelas')}. Digite mais palavras para encontrar.</div>` : '');
+  box.hidden = false; inp.setAttribute('aria-expanded','true'); }
+function tabPickEscolher(id){ const sel = $('#p_tab'); if(!sel) return; const q = lerFormProposta() || {};
+  if(id && ![...sel.options].some(o => o.value===id)) sel.innerHTML = optsTabelas(q, id);
+  sel.value = id || ''; tabPickLista(false); const inp = $('#p_tabq'); if(inp){ const t = S.tabelas[id]; inp.value = t ? t.nome : ''; }
+  aplicarTabela(sel.value); tabPickSinc(); if(!sel.value){ const n = sel.options.length - 1; $('#p_tabinfo').textContent = n ? `${n} ${plural(n,'tabela serve','tabelas servem')} para banco, operação, convênio, prazo e data informados.` : ''; } }
+function tabPickMover(d){ const bs = [...document.querySelectorAll('#p_tablist button')]; if(!bs.length) return; let i = bs.findIndex(b => b.classList.contains('nav')); bs.forEach(b => b.classList.remove('nav','on'));
+  i = Math.max(0, Math.min(bs.length - 1, (i < 0 ? (d > 0 ? 0 : bs.length - 1) : i + d))); bs[i].classList.add('nav','on'); bs[i].scrollIntoView({block:'nearest'}); }
+document.addEventListener('focusin', ev => { if(ev.target && ev.target.id==='p_tabq'){ ev.target.select && ev.target.select(); tabPickLista(true); } });
+document.addEventListener('mousedown', ev => { const box = $('#p_tablist'); if(box && !box.hidden && !ev.target.closest('.tabpick')){ tabPickLista(false); setTimeout(tabPickSinc, 0); } });
+document.addEventListener('keydown', ev => { if(!ev.target || ev.target.id!=='p_tabq') return; const box = $('#p_tablist'); const aberto = box && !box.hidden;
+  if(ev.key==='ArrowDown' || ev.key==='ArrowUp'){ ev.preventDefault(); if(!aberto) tabPickLista(true); tabPickMover(ev.key==='ArrowDown' ? 1 : -1); }
+  else if(ev.key==='Enter'){ ev.preventDefault(); if(!aberto) return; const b = box.querySelector('button.nav') || box.querySelectorAll('button')[1] || box.querySelector('button'); if(b) tabPickEscolher(b.dataset.id); }
+  else if(ev.key==='Escape' && aberto){ ev.preventDefault(); ev.stopImmediatePropagation(); tabPickLista(false); tabPickSinc(); }
+  else if(ev.key==='Tab' && aberto){ tabPickLista(false); tabPickSinc(); } }, true);
 // coeficiente da tabela de convênio: parcela ÷ coeficiente = valor financiado; financiado × coeficiente = parcela
 const tabCoef = t => { if(!t) return 0; const v = String(t.coef ?? '').trim(); if(!v) return 0; const n = Number(v.includes(',') ? v.replace(/\./g,'').replace(',','.') : v); return n > 0 && n < 1 ? n : 0; };
 function coefProposta(fonte){ const f = $('#fProposta'); if(!f) return; const k = tabCoef(S.tabelas[f.tabelaId.value]); if(!k) return;
@@ -1335,6 +1396,7 @@ function filtrarTabelas(){ const f = S.ft; const hj = hoje();
   const ativaT = t => t.ativa!==false && !(t.vigAte && t.vigAte < hj);
   const dRef = t => f.dref==='vig' ? (t.vigDe||'') : (t.criadoEm||'').slice(0,10);
   return Object.values(S.tabelas).filter(t => (!f.banco || t.banco===f.banco) && (!f.conv || t.convenio===f.conv) && (!f.prom || t.promotora===f.prom) && (!f.oper || t.operacao===f.oper)
+      && (!+f.prazo || ((!t.prazoDe || +f.prazo >= +t.prazoDe) && (!t.prazoAte || +f.prazo <= +t.prazoAte)))
       && (f.st!=='ativas' || ativaT(t)) && (f.st!=='inativas' || !ativaT(t)) && (!f.de || dRef(t) >= f.de) && (!f.ate || (dRef(t) && dRef(t) <= f.ate))
       && (!f.q || semAc(t.nome).includes(semAc(f.q)) || String(t.codigo||'')===f.q.trim()))
     .sort((a,b) => (+b.codigo||0) - (+a.codigo||0) || (a.nome||'').localeCompare(b.nome||'','pt-BR')); }
@@ -1356,16 +1418,17 @@ function cTabelas(){
     <select id="ft_conv" data-ft="conv" aria-label="Produto">${opts(C.convenios, f.conv, 'Todos os produtos')}</select>
     <select data-ft="prom" aria-label="Promotora">${opts(C.promotoras, f.prom, 'Todas as promotoras')}</select>
     <select data-ft="oper" aria-label="Operação">${opts(C.operacoes, f.oper, 'Todas as operações')}</select>
+    <input type="text" inputmode="numeric" data-ft="prazo" value="${h(f.prazo||'')}" placeholder="Prazo (meses)" aria-label="Prazo em meses" title="Mostra só as tabelas que aceitam este prazo" style="width:120px">
     <select data-ft="st" aria-label="Status"><option value="">Status: todas</option><option value="ativas"${f.st==='ativas'?' selected':''}>Ativas (vigentes)</option><option value="inativas"${f.st==='inativas'?' selected':''}>Inativas (encerradas)</option></select>
     <select data-ft="dref" aria-label="Data referência"><option value="cad"${f.dref!=='vig'?' selected':''}>Data do cadastro</option><option value="vig"${f.dref==='vig'?' selected':''}>Data de vigência</option></select>
     <label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center">De <input type="date" data-ft="de" value="${h(f.de)}"></label>
     <label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center">até <input type="date" data-ft="ate" value="${h(f.ate)}"></label>
-    ${(f.q||f.banco||f.conv||f.prom||f.oper||f.st||f.de||f.ate||f.dref==='vig') ? '<button class="btn sm" data-act="ft-limpar">Limpar filtros</button>' : ''}
+    ${(f.q||f.banco||f.conv||f.prom||f.oper||f.prazo||f.st||f.de||f.ate||f.dref==='vig') ? '<button class="btn sm" data-act="ft-limpar">Limpar filtros</button>' : ''}
     <span class="muted" style="font-size:12.5px;align-self:center">${l.length} de ${Object.keys(S.tabelas).length}</span>
   </div>
   ${podeSel() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
   <div class="tablewrap"><table id="tTab"><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}${TAB_COLS.map(([k, r, al]) => `<th data-tk="${k}" class="${al?'r':''}">${r}<span class="colrz" data-rz="t:${k}" title="Arraste para mudar a largura · clique duas vezes para voltar ao automático" aria-hidden="true"></span></th>`).join('')}</tr></thead><tbody>
-  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
+  ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}${t.obs ? `<span class="tobs" title="${h(t.obs)}">${h(t.obs)}</span>` : ''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
     <td class="r num">${t.prazoDe||t.prazoAte ? `${t.prazoDe||'—'} → ${t.prazoAte||'—'}` : 'Todos'}</td><td class="num">${fData(t.vigDe)||'…'} → ${t.vigAte ? fData(t.vigAte) : 'Indefinido'}</td>
     <td class="r num">${pc(t.metaPerc||0)}</td><td class="r num">${tabCoef(t) ? String(tabCoef(t)).replace('.',',') : '<span class="muted">—</span>'}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
    : `<tr><td colspan="${souMaster()?14:13}" class="empty">${Object.keys(S.tabelas).length ? 'Nenhuma tabela neste filtro.' : 'Nenhuma tabela cadastrada. Use “Novo” para cadastrar a primeira.'}</td></tr>`}
@@ -2151,6 +2214,8 @@ function formUsuario(id){ const u = id ? S.usuarios[id] : {tipo:'Funcionário'};
       <label class="f">Região<select name="regiao">${opts(C.regioes, u.regiao||'', '—')}</select></label>
       <label class="f">Loja<select name="loja">${opts(C.lojas, u.loja||'', '—')}</select></label>
       <label class="f">É o vendedor<select name="vendedor">${opts(C.vendedores, u.vendedor||'', '—')}</select></label>
+      <label class="f">Assinatura no WhatsApp<select name="waAssinar"><option value="" ${!u.waAssinar?'selected':''}>Padrão da empresa</option><option value="sim" ${u.waAssinar==='sim'?'selected':''}>Ligada</option><option value="nao" ${u.waAssinar==='nao'?'selected':''}>Desligada</option></select></label>
+      <label class="f s2">Nome na assinatura<input name="waAssinaturaNome" maxlength="40" value="${h(u.waAssinaturaNome||'')}" placeholder="vazio = nome do usuário"></label>
     </div>${souMaster() && sb ? `<div class="g4" style="margin-top:8px"><label class="f">Senha<input type="password" name="senhaNova" autocomplete="new-password" placeholder="deixe vazio para não mudar"></label><label class="f">Repita a senha<input type="password" name="senhaRep" autocomplete="new-password"></label></div>
       <p class="muted" style="margin:0;font-size:12.5px">Só o master vê. Mínimo 8 caracteres. Cria o acesso já confirmado (sem e-mail) ou troca a senha atual; a pessoa entra com o e-mail de login e essa senha.</p>` : `<p class="muted" style="margin:0;font-size:12.5px">A pessoa entra pelo "Primeiro acesso" com o e-mail de login.</p>`}
     <div class="checks" style="flex-direction:column;align-items:flex-start">${ck('master', u.master, 'Este usuário é master')}${ck('todasLojas', u.todasLojas, 'Este usuário pode visualizar todas as lojas e regiões da empresa')}${ck('todosClientes', u.todosClientes, 'Este usuário pode visualizar todos os clientes cadastrados da empresa')}${ck('bloqueado', u.bloqueado, 'Bloquear acesso deste usuário ao sistema')}</div></div>
@@ -2163,7 +2228,7 @@ async function salvarUsuario(form){ const fd = new FormData(form); const nome = 
     rg:g('rg'), rgExpedicao:g('rgExpedicao'), rgOrgao:g('rgOrgao'), rgUF:g('rgUF'), nomePai:g('nomePai'), nomeMae:g('nomeMae'), nomeConjuge:g('nomeConjuge'), email:g('email'), email2:g('email2'), emailProf:g('emailProf'), admissao:g('admissao'), salario:lerValor(g('salario')), ramal:g('ramal'), demissao:g('demissao'), obs:g('obs'),
     cep:g('cep'), logradouro:g('logradouro'), numero:g('numero'), complemento:g('complemento'), bairro:g('bairro'), cidade:g('cidade'), uf:g('uf'), contatos,
     bTipo:g('bTipo'), bBanco:g('bBanco'), bAgencia:g('bAgencia'), bConta:g('bConta'), bFav:g('bFav'), bFavCpf:dig(g('bFavCpf')),
-    login:g('login').toLowerCase(), grupo:g('grupo'), regiao:g('regiao'), loja:g('loja'), vendedor:g('vendedor'), master:!!fd.get('master'), todasLojas:!!fd.get('todasLojas'), todosClientes:!!fd.get('todosClientes'), bloqueado:!!fd.get('bloqueado'),
+    login:g('login').toLowerCase(), grupo:g('grupo'), regiao:g('regiao'), loja:g('loja'), vendedor:g('vendedor'), waAssinar:g('waAssinar'), waAssinaturaNome:g('waAssinaturaNome').replace(/[*_~]/g,'').slice(0,40), master:!!fd.get('master'), todasLojas:!!fd.get('todasLojas'), todosClientes:!!fd.get('todosClientes'), bloqueado:!!fd.get('bloqueado'),
     criadoEm: ant.criadoEm || new Date().toISOString(), atualizadoEm:new Date().toISOString() });
   const senha = String(fd.get('senhaNova')||''); if(senha || fd.get('senhaRep')){ if(senha.length < 8){ toast('A senha precisa ter pelo menos 8 caracteres.', true); return; } if(senha !== String(fd.get('senhaRep')||'')){ toast('As senhas não conferem.', true); return; } if(!u.login){ toast('Informe o e-mail de login para definir a senha.', true); return; } }
   try { await gravar('usuarios', id, u); } catch(e){ return; }
@@ -3062,6 +3127,9 @@ document.addEventListener('click', async ev => {
   if(negado(a)){ ev.preventDefault(); return; }
   if(!['sel-excluir','selm-excluir','excluir-proposta','excluir-cliente','apagar-exemplos','excluir-doc','excluir-campanha','excluir-lanc','excluir-usuario','excluir-grupo','excluir-bonus'].includes(a) && S.armado){ S.armado = null; }
   switch(a){
+    case 'p-tab-esc': tabPickEscolher(id); break;
+    case 'add-portc': $('#p_portcs').insertAdjacentHTML('beforeend', linhaPortC({})); break;
+    case 'rm-portc': el.closest('.lin.pc').remove(); atualizarPortTot(true); break;
     case 'det-editar': formDet(el.dataset.k, +el.dataset.i); break;
     case 'novo-status-cad': formStatusCad(); break;
     case 'editar-status-cad': formStatusCad(+el.dataset.i); break;
@@ -3122,7 +3190,7 @@ document.addEventListener('click', async ev => {
     case 'sel-bordero': selBordero(); break;
     case 'sel-excluir': if(S.armado==='selx') selExcluir(); else { S.armado = 'selx'; render(); } break;
     case 'es-dir': S.est.dir = -(S.est.dir||1); render(); break;
-    case 'ft-limpar': S.ft = {q:'',banco:'',conv:'',prom:'',oper:'',st:'',dref:'cad',de:'',ate:''}; render(); break;
+    case 'ft-limpar': S.ft = {q:'',banco:'',conv:'',prom:'',oper:'',prazo:'',st:'',dref:'cad',de:'',ate:''}; render(); break;
     case 'fp-cli': S.fp.cli = id; S.fp.q = ''; S.fpOpc = null; S.fpTxt = null; render(); break;
     case 'fp-cli-limpar': S.fp.cli = ''; S.fp.q = ''; S.fpTxt = null; render(); break;
     case 'baixar-tela': baixarTela(); break;
@@ -3242,6 +3310,8 @@ document.addEventListener('input', ev => {
   else if(['cx_fixo','cx_perc'].includes(t.id)){ calcCx(); }
   else if(['sm_parc','sm_coef1','sm_lib','sm_coef2'].includes(t.id)){ calcSim(); }
   else if(t.id==='ft_q'){ S.ft.q = t.value; render(); }
+  else if(t.id==='p_tabq'){ tabPickLista(true); }
+  else if(t.closest && t.closest('#p_portcs') && ['pc_parc','pc_saldo'].includes(t.name)){ atualizarPortTot(true); }
   else if(t.id==='t_meta' || t.id==='t_com'){ exemploTabela(); }
   else if(t.closest && t.closest('#fProposta') && (t.name==='valorParcela' || t.name==='valorFinanciado')){ coefProposta(t.name==='valorParcela' ? 'parcela' : 'financiado'); recalcProposta(); }
   else if(t.closest && t.closest('#fProposta') && ['p_mult','p_comp'].concat([]).includes(t.id) || (t.closest && t.closest('#fProposta') && ['valorFinanciado','valorLiberado','valorDivida'].includes(t.name))) recalcProposta();
@@ -3268,7 +3338,7 @@ document.addEventListener('change', ev => {
   else if(t.dataset.vg!=null){ const C = clone(cad()); C.vendGrupo = (C.vendGrupo||[]).filter(x => x.v!==t.dataset.vg); if(t.value) C.vendGrupo.push({v:t.dataset.vg, g:t.value}); salvarCad(C); }
   else if(t.closest && t.closest('#fTabela') && (t.name==='r_base' || t.name==='base')){ exemploTabela(); }
   else if(t.dataset.e){ S.est[t.dataset.e] = t.value; render(); }
-  else if(t.dataset.ft){ S.ft[t.dataset.ft] = t.value; render(); }
+  else if(t.dataset.ft){ S.ft[t.dataset.ft] = t.dataset.ft==='prazo' ? dig(t.value) : t.value; render(); }
   else if(t.id==='t_base'){ exemploTabela(); }
   else if(t.id==='imp_arq' && t.files && t.files.length){ const f0 = t.files[0]; t.value = ''; lerArquivoTabelas(f0); }
   else if(t.id==='up_arq' && t.files && t.files.length){ const fs = [...t.files]; t.value = ''; enviarArquivos(fs, t.dataset.cli, 'Documentos', ''); }
@@ -3277,7 +3347,8 @@ document.addEventListener('change', ev => {
   else if(t.id==='p_benef'){ const o = t.selectedOptions[0]; if(o && o.dataset.conv) $('#p_conv').value = o.dataset.conv; atualizarTabelas(); }
   else if(t.id==='p_tab'){ aplicarTabela(t.value); }
   else if(t.id==='p_basetipo'){ recalcProposta(); }
-  else if(t.closest && t.closest('#fProposta') && ['banco','operacao','convenio','data','promotora'].includes(t.name)){ atualizarTabelas(); }
+  else if(t.closest && t.closest('#fProposta') && ['banco','operacao','convenio','data','promotora'].includes(t.name)){ atualizarTabelas(); if(t.name==='operacao') mostrarPortBox(); }
+  else if(t.closest && t.closest('#fProposta') && t.name==='portabilidade'){ mostrarPortBox(); }
   else if(t.id==='c_cpf'){ t.value = fDoc(t.value); }
   else if(t.id==='b_banco' || (t.name==='pid' && t.closest('#fBordero'))){ filtrarBordBanco(); }
   else if(t.id==='anivDias'){ S.anivDias = +t.value; render(); }

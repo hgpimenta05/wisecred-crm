@@ -10,7 +10,7 @@ const WA = window.WA = { rpEd:{}, seq:{}, seqEnv:null, fotos:(() => { try { cons
   etiquetas:[], respostas:[], fTag:'', cad:false, sug:null, etapas:[], modo:'lista', arrasta:null,
   notas:{}, equipe:[], motivos:[], acao:null, form:{}, notaTxt:{}, retornos:[], avisados:{}, programadas:[], arquivos:[], anexo:{}, urls:{}, subindo:false, grav:null, rel:{ per:'7', de:'', ate:'', dados:null, carregando:false },
   ia:{ sugerindo:false, resumo:{}, transcrevendo:{}, copiloto:null },
-  cfg:null, deps:[], presenca:[], tarefas:[], recados:[], resp:{}, busca:{}, emoji:false, reagir:null, vel:1, fDep:'', ordFunil:'msg',
+  cfg:null, deps:[], presenca:[], tarefas:[], recados:[], resp:{}, busca:{}, emoji:false, reagir:null, vel:1, fDep:'', fAtend:'', abaConv:'', ordFunil:'msg',
   som: (() => { try { return localStorage.getItem('wa-som') !== '0'; } catch(_){ return true; } })(),
   meuStatus: (() => { try { return localStorage.getItem('wa-status') || 'online'; } catch(_){ return 'online'; } })(),
   disp:{ lista:null, resumo:{}, itens:{}, novo:null, modelos:null, criar:null, carregando:false, erro:'' } };
@@ -252,9 +252,21 @@ function pedirFotos(){
     }
     if(mudou){ try { sessionStorage.setItem('wa-fotos-v1', JSON.stringify(WA.fotos)); } catch(_){} redesenha(); }
   }, 400); }
-function listaFiltrada(funil){
+/* v0.9.41: abas Ativas (com atendente), Pendentes (sem atendente, cliente aguardando) e Potenciais (ainda com o robô/triagem; só o master vê) */
+const ehPotencial = c => !c.atendente && !!((c.triagem_em && !c.departamento_id) || c.ia_respostas > 0);
+const abaDe = c => c.atendente ? 'ativas' : ehPotencial(c) ? 'potenciais' : 'pendentes';
+const ABAS_CONV = () => [['ativas','Ativas'],['pendentes','Pendentes']].concat(souMaster() ? [['potenciais','Potenciais']] : []);
+function abasConv(funil){ const base = listaFiltrada(funil, true).filter(c => c.status !== 'encerrada' || funil);
+  const n = { ativas:0, pendentes:0, potenciais:0 }; base.forEach(c => { n[abaDe(c)]++; });
+  return `<div class="wa-abas" role="tablist">${ABAS_CONV().map(([k,t]) => `<button role="tab" aria-selected="${WA.abaConv===k}" class="${WA.abaConv===k?'on':''} ${k}" data-act="wa-abaconv" data-v="${k}" title="${k==='ativas' ? 'Conversas que já têm atendente responsável' : k==='pendentes' ? 'Sem atendente: o cliente está aguardando alguém assumir' : 'Ainda sendo respondidas pelo robô ou na triagem (só o master vê)'}">${t}<b>${n[k]}</b></button>`).join('')}</div>`; }
+const optsAtend = () => `<option value="">Todos os atendentes</option><option value="-"${WA.fAtend==='-'?' selected':''}>Sem atendente</option>${WA.equipe.map(p => `<option value="${esc(p.login)}"${p.login===WA.fAtend?' selected':''}>${esc(p.nome || p.login)}</option>`).join('')}${WA.fAtend && WA.fAtend !== '-' && !WA.equipe.some(p => p.login === WA.fAtend) ? `<option value="${esc(WA.fAtend)}" selected>${esc(nomeLogin(WA.fAtend))}</option>` : ''}`;
+function listaFiltrada(funil, semAba){
   const q = WA.q.trim().toLowerCase(), qd = q.replace(/\D/g,'');
+  const master = souMaster();
   return WA.conversas.filter(c => {
+    if(!master && ehPotencial(c) && c.status !== 'encerrada') return false;
+    if(WA.fAtend && (WA.fAtend === '-' ? !!c.atendente : c.atendente !== WA.fAtend)) return false;
+    if(!semAba && WA.abaConv && abaDe(c) !== WA.abaConv) return false;
     if(WA.filtro === 'bloqueados') return !!c.bloqueado_em && (!q || nomeConv(c).toLowerCase().includes(q) || (qd && c.wa_id.includes(qd)));
     if(c.bloqueado_em) return false;
     if(funil){ if(c.status === 'encerrada' && (etapaDe(c)||{}).tipo === 'aberto') return false; }
@@ -317,9 +329,11 @@ window.vConversas = function(){
     <aside class="wa-lista">
       ${filtroNum()}
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
-      <div class="wa-filtros">${filtros.map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
+      <div class="wa-filtros">${filtros.filter(f => f[0] !== 'potenciais' || souMaster()).map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
+      ${WA.equipe.length ? `<select class="wa-ftag" data-wa-fatend aria-label="Filtrar por atendente">${optsAtend()}</select>` : ''}
+      ${abasConv(false)}
       <div class="wa-itens">${lista.length ? lista.map(itemLista).join('') : `<p class="wa-vazio">Nenhuma conversa aqui.</p>`}</div>
     </aside>
     <section class="wa-chat${!WA.config && !WA.cad && (WA.nova ? ehQrConta(WA.nova.conta_id) : chatQr()) ? ' qr' : ''}">${WA.config ? telaConfig() : WA.cad ? telaCad() : WA.nova ? telaNova() : WA.sel ? telaChat() : telaPainel()}</section>
@@ -344,9 +358,11 @@ function telaFunil(){
   return `<div class="wa-funil-filtros">
       ${filtroNum()}
       <input type="search" placeholder="Buscar nome ou telefone" value="${esc(WA.q)}" data-wa-q aria-label="Buscar conversa">
-      <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas').map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
+      <div class="wa-filtros">${filtros.filter(f => f[0] !== 'encerradas' && (f[0] !== 'potenciais' || souMaster())).map(([k,t]) => `<button class="${WA.filtro===k?'on':''}" data-act="wa-filtro" data-v="${k}">${t}</button>`).join('')}</div>
       ${WA.etiquetas.length ? `<select class="wa-ftag" data-wa-ftag aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${WA.etiquetas.map(e => `<option${e.nome===WA.fTag?' selected':''}>${esc(e.nome)}</option>`).join('')}</select>` : ''}
       ${WA.deps.length ? `<select class="wa-ftag" data-wa-fdep aria-label="Filtrar por departamento"><option value="">Todos os departamentos</option>${WA.deps.map(d => `<option value="${d.id}"${d.id===WA.fDep?' selected':''}>${esc(d.nome)}</option>`).join('')}</select>` : ''}
+      ${WA.equipe.length ? `<select class="wa-ftag" data-wa-fatend aria-label="Filtrar por atendente">${optsAtend()}</select>` : ''}
+      ${abasConv(true)}
       <select class="wa-ftag" data-wa-ordf aria-label="Ordenar cartões">${ORD_FUNIL.map(([k,t]) => `<option value="${k}"${(WA.ordFunil||'msg')===k?' selected':''}>Ordenar: ${t}</option>`).join('')}</select>
       <small class="wa-nota">Arraste o cartão para mudar de etapa. Clique para abrir a conversa numa janela.</small></div>
   <div class="wa-quadro">${WA.etapas.map(e => { const cs = porEtapa[e.id].sort(ordenarFunil);
@@ -432,6 +448,7 @@ function telaChat(){
       <div class="wa-digitar"><div class="wa-sug" role="listbox" hidden></div>
       ${WA.temArq ? `<label class="btn wa-raio" title="Anexar foto, PDF, áudio ou vídeo" aria-label="Anexar arquivo">📎<input type="file" data-wa-file hidden></label><input type="file" accept="audio/*" capture data-wa-file data-wa-file-audio hidden>${podeGravar() ? `<button class="btn wa-raio" data-act="wa-gravar" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>` : ''}` : ''}
       <button class="btn wa-raio" data-act="wa-rapidas" title="Mensagens rápidas (ou digite / na mensagem)" aria-label="Mensagens rápidas">/</button>
+      <button class="btn wa-raio${assinaturaLigada() ? ' on' : ''}" data-act="wa-acao" data-v="assinatura" title="${assinaturaLigada() ? 'Assinatura ligada: vai *' + esc(nomeAssinatura()) + ':* antes do texto. Clique para mudar' : 'Assinatura desligada. Clique para ligar ou mudar o nome'}" aria-label="Assinatura das mensagens">✍</button>
       <button class="btn wa-raio wa-bt-emoji${WA.emoji ? ' on' : ''}" data-act="wa-emoji" title="${WA.temFig ? 'Emojis e figurinhas' : 'Emojis'}" aria-label="${WA.temFig ? 'Emojis e figurinhas' : 'Emojis'}"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 3.6 17.25L21 14.85A9 9 0 0 0 12 3z"/><path d="M15.6 20.25V17.4a2.55 2.55 0 0 1 2.55-2.55H21"/><path d="M8.2 13.6c.9 1.3 2.2 2 3.8 2"/><circle cx="9" cy="9.6" r="1"/><circle cx="15" cy="9.6" r="1"/></svg></button>
       ${WA.temCfg ? `<button class="btn wa-raio" data-act="wa-acao" data-v="contato" title="Enviar contato" aria-label="Enviar contato">👤</button><button class="btn wa-raio" data-act="wa-acao" data-v="botoes" title="Mensagem com botões" aria-label="Mensagem com botões">☰</button>` : ''}
       <button class="btn wa-raio" data-act="wa-ia-sugerir" title="Sugerir resposta com IA (você revisa antes de enviar)" aria-label="Sugerir resposta com IA"${WA.ia.sugerindo ? ' disabled' : ''}>${WA.ia.sugerindo ? '…' : '✨'}</button>
@@ -459,6 +476,11 @@ const balaoNota = n => n.tipo === 'evento'
   : `<div class="wa-b nota"><small class="tag">📝 Nota interna de ${esc(nomeLogin(n.autor))}</small><p>${esc(n.texto).replace(/\n/g,'<br>')}</p><small class="h">${quando(n.criado_em)}</small></div>`;
 function painelAcao(c){
   const f = WA.form;
+  if(WA.acao === 'assinatura') return `<div class="wa-painel"><b>Assinatura das mensagens</b><small>Com a assinatura ligada, o cliente vê o nome antes do texto, assim: <b>*${esc(f.nome != null ? (f.nome.trim() || nomeLogin(eu())) : nomeAssinatura())}:*</b></small>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" data-wa-assin-on${(f.on != null ? f.on : assinaturaLigada()) ? ' checked' : ''}> Assinar as minhas mensagens</label>
+    <label>Nome que o cliente vê<input data-wa-assin-nome value="${esc(f.nome != null ? f.nome : nomeAssinatura())}" placeholder="${esc(nomeLogin(eu()))}" maxlength="40"></label>
+    <small>Vale para você, neste aparelho. O master também pode definir a assinatura de cada pessoa em Empresa › Usuários.</small>
+    <div class="wa-acoes"><button class="btn pri" data-act="wa-assin-salvar">Salvar</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
   if(WA.acao === 'nota') return `<div class="wa-painel nota"><b>Nota interna</b><small>Só a equipe vê. Não vai para o WhatsApp.</small>
     <textarea rows="3" data-wa-nota placeholder="Ex.: cliente pediu retorno amanhã às 10h">${esc(WA.notaTxt[c.id]||'')}</textarea>
     <div class="wa-acoes"><button class="btn pri" data-act="wa-salvar-nota">Salvar nota</button><button class="btn" data-act="wa-acao" data-v="">Cancelar</button></div></div>`;
@@ -598,11 +620,11 @@ function telaPainel(){
     <div class="wa-nums">${num(ab.filter(c => c.nao_lidas).length,'com mensagem não lida','naolidas')}${num(ab.filter(esperando).length,'cliente esperando resposta','esperando')}${num(ab.filter(c => !c.atendente).length,'sem atendente','fila')}${num(ab.length,'abertas','todas')}${num(enc.length,'encerradas hoje','encerradas')}</div>
     <h4>Por atendente</h4>
     ${linhas.length ? `<table class="wa-tab"><thead><tr><th>Atendente</th><th>Abertas</th><th>Não lidas</th><th>Esperando</th><th>Encerradas hoje</th></tr></thead><tbody>
-      ${linhas.map(([l,p]) => `<tr><td>${l ? ponto(l) + ' ' + esc(nomeLogin(l)) : '<i>Sem atendente</i>'}</td><td>${p.ab}</td><td>${p.nl || ''}</td><td${p.esp ? ' class="esp"' : ''}>${p.esp || ''}</td><td>${p.enc || ''}</td></tr>`).join('')}</tbody></table>` : '<p class="wa-vazio">Nenhuma conversa aberta.</p>'}
+      ${linhas.map(([l,p]) => `<tr><td><button class="lnk" data-act="wa-fatend" data-v="${esc(l || '-')}" title="Ver só as conversas ${l ? 'de ' + esc(nomeLogin(l)) : 'sem atendente'}">${l ? ponto(l) + ' ' + esc(nomeLogin(l)) : '<i>Sem atendente</i>'}</button></td><td>${p.ab}</td><td>${p.nl || ''}</td><td${p.esp ? ' class="esp"' : ''}>${p.esp || ''}</td><td>${p.enc || ''}</td></tr>`).join('')}</tbody></table>` : '<p class="wa-vazio">Nenhuma conversa aberta.</p>'}
     <h4>Retornos para hoje${rts.some(vencido) ? ' e atrasados' : ''}</h4>
     ${rts.length ? `<ul class="wa-rts">${rts.map(r => { const c = WA.conversas.find(x => x.id === r.conversa_id);
       return `<li class="${vencido(r)?'venc':''}"><button class="lnk" data-act="wa-abrir" data-id="${r.conversa_id}">${esc(c ? nomeConv(c) : 'Conversa')}</button> <small>${quando(r.quando)} · ${esc(nomeLogin(r.dono))}${r.texto ? ' · ' + esc(r.texto) : ''}</small></li>`; }).join('')}</ul>` : '<p class="wa-nota">Nenhum retorno para hoje.</p>'}
-    <p class="wa-nota">Escolha uma conversa à esquerda para abrir.</p></div>`;
+    <p class="wa-nota">Escolha uma conversa à esquerda para abrir. Clique no nome de um atendente para ver só as conversas dele. Na conversa, Esc fecha e volta para este painel.</p></div>`;
 }
 async function rpc(nome, args, ok){
   const r = await sb.rpc(nome, args); if(r.error){ aviso(r.error.message, true); return false; }
@@ -793,7 +815,14 @@ const preencher = t => { const c = WA.conversas.find(x => x.id === WA.sel) || {}
     .replace(/\{protocolo\}/gi, () => c.protocolo || '')
     .replace(/\{atendente\}/gi, () => nomeLogin(c.atendente || eu()).split(/\s+/)[0])
     .replace(/\{empresa\}/gi, () => (window.S && S.empresaNome) || 'Wisecred'); };
-const assinado = t => WA.cfg && WA.cfg.assinar && t ? `*${nomeLogin(eu())}:*\n${t}` : t;
+/* v0.9.41: assinatura por usuário. Ordem: escolha da pessoa neste aparelho > cadastro do usuário (Empresa › Usuários) > padrão da empresa */
+const meuCad = () => Object.values(st().usuarios || {}).find(u => (u.login || '').toLowerCase() === eu()) || {};
+const lerLocal = k => { try { return localStorage.getItem(k + ':' + eu()); } catch(_){ return null; } };
+const gravarLocal = (k, v) => { try { v == null ? localStorage.removeItem(k + ':' + eu()) : localStorage.setItem(k + ':' + eu(), v); } catch(_){} };
+const assinaturaLigada = () => { const v = lerLocal('wa-assinar'); if(v === '1') return true; if(v === '0') return false;
+  const u = meuCad(); if(u.waAssinar === 'sim') return true; if(u.waAssinar === 'nao') return false; return !!(WA.cfg && WA.cfg.assinar); };
+const nomeAssinatura = () => (lerLocal('wa-assinatura-nome') || '').trim() || (meuCad().waAssinaturaNome || '').trim() || nomeLogin(eu());
+const assinado = t => assinaturaLigada() && t ? `*${nomeAssinatura()}:*\n${t}` : t;
 function buscarSug(t){
   const ate = t.value.slice(0, t.selectionStart); const m = ate.match(/(^|\s)(\/[^\n\/]{0,40})$/);
   if(!m || !WA.respostas.length) return fecharSug();
@@ -1434,7 +1463,12 @@ window.WA_ACTS = {
       if(!tp.error) WA.templates = tp.data;
       aviso(`${data.webhook_ligado ? 'Conta ligada ao CRM. ' : 'Atenção: não consegui ligar os avisos da conta ao app (confira o token). '}${data.total} modelos encontrados, ${data.aprovados} aprovados.`, !data.webhook_ligado); redesenha();
     } finally { el.disabled = false; } },
-  'wa-filtro': el => { WA.filtro = el.dataset.v; redesenha(); },
+  'wa-filtro': el => { WA.filtro = el.dataset.v; if(['encerradas','bloqueados'].includes(WA.filtro)) WA.abaConv = ''; redesenha(); },
+  'wa-assin-salvar': () => { const on = !!(document.querySelector('[data-wa-assin-on]')||{}).checked; const nome = ((document.querySelector('[data-wa-assin-nome]')||{}).value || '').trim().replace(/[*_~]/g, '').slice(0, 40);
+    gravarLocal('wa-assinar', on ? '1' : '0'); gravarLocal('wa-assinatura-nome', nome && nome !== ((meuCad().waAssinaturaNome || '').trim() || nomeLogin(eu())) ? nome : null);
+    WA.acao = null; WA.form = {}; aviso(on ? `Assinatura ligada: as mensagens vão com *${nomeAssinatura()}:*` : 'Assinatura desligada.'); redesenha(); },
+  'wa-abaconv': el => { WA.abaConv = WA.abaConv === el.dataset.v ? '' : el.dataset.v; if(WA.abaConv && WA.filtro === 'encerradas') WA.filtro = 'todas'; redesenha(); },
+  'wa-fatend': el => { WA.fAtend = el.dataset.v || ''; if(WA.filtro === 'minhas' || WA.filtro === 'fila') WA.filtro = 'todas'; redesenha(); },
   'wa-fconta': el => { WA.fConta = el.dataset.v || ''; redesenha(); },
   'wa-abrir': el => { WA.cad = false; WA.config = false; WA.sug = null; WA.acao = null; abrir(el.dataset.id); },
   'wa-nova': () => { WA.nova = { conta_id: WA.fConta || WA.contas[0].id, telefone:'', cliente_id:null }; WA.sel = null; redesenha(); },
@@ -2116,6 +2150,7 @@ document.addEventListener('change', ev => { const t = ev.target, n = WA.disp.nov
   else if(t.matches('select[data-wa-m]') && m) m[t.dataset.waM] = t.value;
   else if(t.matches('select[data-wa-mbt]') && m){ const [i, k] = t.dataset.waMbt.split(':'); m.botoes[+i][k] = t.value; redesenha(); } });
 document.addEventListener('input', ev => { const t = ev.target;
+  if(t.matches && t.matches('[data-wa-assin-nome]')){ WA.form.nome = t.value; return; }
   if(t.matches('[data-wa-txt]')){ WA.rascunho[WA.sel] = t.value; buscarSug(t); }
   else if(t.matches('[data-wa-nota]')) WA.notaTxt[WA.sel] = t.value;
   else if(t.matches('input[data-wa-f][data-wa-redraw]') && ['contato','encaminhar','cliente'].includes(WA.acao)){ WA.form[t.dataset.waF] = t.value; redesenhaFoco(`[data-wa-f="${t.dataset.waF}"]`); }
@@ -2156,6 +2191,8 @@ document.addEventListener('change', async ev => { const t = ev.target;
   else if(t.matches('[data-wa-prop]')) atualizar(WA.sel, { proposta_id: t.value || null });
   else if(t.matches('[data-wa-ftag]')){ WA.fTag = t.value; redesenha(); }
   else if(t.matches('[data-wa-fdep]')){ WA.fDep = t.value; redesenha(); }
+  else if(t.matches('[data-wa-fatend]')){ WA.fAtend = t.value; redesenha(); }
+  else if(t.matches('[data-wa-assin-on]')){ WA.form.on = t.checked; }
   else if(t.matches('[data-wa-fconta]')){ WA.fConta = t.value; redesenha(); }
   else if(t.matches('[data-wa-ordf]')){ WA.ordFunil = t.value; redesenha(); }
   else if(t.matches('[data-wa-status]')){ t.dataset.v = t.value; WA_ACTS['wa-meu-status'](t); }
@@ -2171,6 +2208,20 @@ document.addEventListener('change', async ev => { const t = ev.target;
   else if(t.matches('[data-wa-valor]')){ const s = t.value.replace(/[^\d,.-]/g,''); const v = s ? Number(s.replace(/\./g,'').replace(',','.')) : null;
     if(s && !isFinite(v)) return aviso('Valor inválido.', true); atualizar(WA.sel, { valor_estimado: v }); }
   else if(t.matches('[data-wa-addtag]') && t.value){ const c = WA.conversas.find(x => x.id === WA.sel); if(c) atualizar(c.id, { etiquetas: [...(c.etiquetas||[]), t.value] }); } });
+/* v0.9.41: Esc na conversa fecha e mostra o painel do atendimento (mini relatório, como no Megazap) */
+window.addEventListener('keydown', ev => { if(ev.key !== 'Escape' || ev.defaultPrevented || WA.pop || WA.sug || WA.emoji || !WA.sel || WA.modo !== 'lista' || WA.config || WA.cad || WA.nova) return;
+  if(!document.querySelector('.wa .wa-chat .wa-topo')) return; const dr = document.getElementById('drawer'); if(dr && !dr.hidden) return;
+  if(document.querySelector('.lightbox, .rowmenu, .wa-pop')) return;
+  ev.preventDefault(); if(WA.acao){ WA.acao = null; WA.form = {}; redesenha(); return; }
+  WA.sel = null; WA.acao = null; redesenha(); });
+document.addEventListener('paste', async ev => { const t = ev.target; if(!(t && t.matches && t.matches('[data-wa-txt]'))) return; const cd = ev.clipboardData; if(!cd) return;
+  if((cd.getData('text/plain') || '').trim()) return;   // texto colado segue normal
+  const img = [...(cd.files || [])].find(f => /^image\//.test(f.type)) || [...(cd.items || [])].filter(i => i.kind === 'file' && /^image\//.test(i.type)).map(i => i.getAsFile()).find(Boolean);
+  if(!img || !WA.temArq || !WA.sel) return; ev.preventDefault();
+  const ext = (img.type.split('/')[1] || 'png').replace('jpeg','jpg'); const agora = new Date(); const p2 = n => String(n).padStart(2,'0');
+  const f = new File([img], `imagem-colada-${agora.getFullYear()}${p2(agora.getMonth()+1)}${p2(agora.getDate())}-${p2(agora.getHours())}${p2(agora.getMinutes())}${p2(agora.getSeconds())}.${ext}`, { type: img.type });
+  const id = WA.sel; WA.subindo = true; let a = null; try { const p = subirArquivo(f, 'saida'); redesenha(); a = await p; } catch(e){ aviso(e.message || String(e), true); }
+  WA.subindo = false; if(a){ WA.anexo[id] = a; aviso('Imagem colada. Escreva uma legenda se quiser e clique em Enviar.'); } redesenha(); requestAnimationFrame(() => { const x = document.querySelector('[data-wa-txt]'); if(x) x.focus(); }); });
 document.addEventListener('keydown', ev => { if(ev.key === 'Escape' && WA.pop && WA.sel && !WA.sug && document.querySelector('.wa-pop')){ ev.preventDefault(); WA.pop = false; WA.sel = null; WA.acao = null; redesenha(); return; } });
 document.addEventListener('keydown', ev => { if(!(ev.target.matches && ev.target.matches('[data-wa-txt]'))) return;
   if(WA.sug){
@@ -2204,6 +2255,13 @@ html.modo-wa .wa-cab{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap
 .wa-lista{display:flex;flex-direction:column;border-right:1px solid var(--line,#dce1e9);min-height:0}
 .wa-lista input[type=search]{margin:10px;width:calc(100% - 20px)}
 .wa-filtros{display:flex;gap:4px;flex-wrap:wrap;padding:0 10px 8px}
+.wa-abas{display:flex;gap:0;margin:0 10px 8px;border:1px solid var(--line,#dce1e9);border-radius:8px;overflow:hidden}
+.wa-abas button{flex:1;border:0;background:none;padding:6px 4px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--muted,#566771);display:flex;gap:6px;align-items:center;justify-content:center;border-right:1px solid var(--line,#dce1e9)}
+.wa-abas button:last-child{border-right:0}
+.wa-abas button b{font-size:11px;min-width:18px;padding:0 5px;border-radius:999px;background:var(--surface-2,#eef2f6);color:inherit}
+.wa-abas button.on{background:var(--accent,#2747b8);color:var(--accent-ink,#fff)}.wa-abas button.on b{background:rgba(255,255,255,.25)}
+.wa-abas button.pendentes:not(.on) b{background:var(--warn-soft,#fbf0dc);color:var(--warn,#9a6410)}
+.wa-funil-filtros .wa-abas{margin:0;min-width:300px}
 .wa-filtros button{border:1px solid var(--line,#dce1e9);background:none;border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer;color:inherit}
 .wa-filtros button.on{background:var(--accent,#2747b8);color:var(--accent-ink,#fff);border-color:transparent}
 .wa-itens{overflow:auto;flex:1}
