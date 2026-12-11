@@ -272,19 +272,38 @@ async function mensagem(conta: any, pn: string, d: any) {
     }
     if (!fone) return;
     const id = String(key.id ?? "");
-    const msg = d?.message ?? {};
-    const ts = String(d?.messageTimestamp ?? Math.floor(Date.now() / 1000));
-    const ctxId = msg?.extendedTextMessage?.contextInfo?.stanzaId ?? msg?.[Object.keys(msg)[0]]?.contextInfo?.stanzaId;
+    const bruto = d?.message ?? {};
+    const msg = desembrulhar(bruto);
+    const ts = String(d?.messageTimestamp?.low ?? d?.messageTimestamp ?? Math.floor(Date.now() / 1000));
+    const ctxId = msg?.extendedTextMessage?.contextInfo?.stanzaId ?? msg?.[Object.keys(msg).find((k) => !TECNICAS.has(k)) ?? ""]?.contextInfo?.stanzaId;
+
+    // Mensagem apagada no WhatsApp: continua no CRM, só ganha o aviso de que foi apagada
+    const pm = msg.protocolMessage;
+    if (pm) {
+      const apagou = pm.type == null || pm.type === 0 || String(pm.type).toUpperCase() === "REVOKE";
+      if (apagou && pm.key?.id) await admin.rpc("wa_qr_apagada", { p_pn: pn, p_wamid: String(pm.key.id) });
+      return;
+    }
+    // só chaves técnicas (sem conteúdo): nada a mostrar
+    if (!Object.keys(msg).some((k) => !TECNICAS.has(k))) return;
 
     // Mensagem que saiu pelo próprio celular (ou o eco do que o CRM mandou)
     if (key.fromMe) {
+      if (msg.reactionMessage) return;
+      // dá tempo de o CRM gravar o código da mensagem que ele mesmo mandou, para o eco não entrar duplicado
+      await new Promise((r) => setTimeout(r, 2500));
       const { data: ja } = await admin.from("wa_mensagens").select("id").eq("wamid", id).maybeSingle();
       if (ja) return;
-      const { data: conv } = await admin.from("wa_conversas").select("id,wa_id").eq("conta_id", conta.id);
-      const c = (conv ?? []).find((x: any) => x.wa_id === fone) ?? (fone.includes("@") ? null : (conv ?? []).find((x: any) => !String(x.wa_id).includes("@") && soDig(x.wa_id).slice(-8) === fone.slice(-8)));
-      if (!c) return;
-      const txt = textoDe(msg) || "(mensagem enviada pelo celular)";
-      await admin.rpc("wa_registrar_auto", { p_conversa: c.id, p_texto: txt, p_wamid: id, p_erro: null, p_autor: "celular" });
+      const ct = conteudoSaida(msg);
+      if (!ct) return;
+      const b64 = ct.o ? await baseDe(conta, inst(pn), id, bruto, d) : null;
+      const mime = String(ct.o?.mimetype ?? "application/octet-stream");
+      const texto = b64 || !ct.rotulo ? ct.texto : ct.rotulo + (ct.texto ? " " + ct.texto : "");
+      const midia = b64 ? { mime, nome: ct.o?.fileName ?? null } : null;
+      const { data: r, error } = await admin.rpc("wa_qr_saida", { p_pn: pn, p_fone: fone, p_lid: q.lid || null, p_wamid: id,
+        p_tipo: ct.tipo, p_texto: texto, p_midia: midia, p_ts: Number(ts) || null, p_responde_a: ctxId ?? null });
+      if (error) { console.error("qr saida", error); return; }
+      if (r?.mensagem_id && b64) await salvarArquivo(r.empresa_id, r.conversa_id, r.mensagem_id, mime, b64);
       return;
     }
 
@@ -293,7 +312,7 @@ async function mensagem(conta: any, pn: string, d: any) {
     const midia = (tipo: string, o: any) => ({ id: "evo:" + id, mime_type: o?.mimetype, caption: o?.caption, filename: o?.fileName });
     if (msg.conversation || msg.extendedTextMessage) m = { ...m, type: "text", text: { body: msg.conversation ?? msg.extendedTextMessage?.text ?? "" } };
     else if (msg.imageMessage) m = { ...m, type: "image", image: midia("image", msg.imageMessage) };
-    else if (msg.videoMessage) m = { ...m, type: "video", video: midia("video", msg.videoMessage) };
+    else if (msg.videoMessage || msg.ptvMessage) m = { ...m, type: "video", video: midia("video", msg.videoMessage ?? msg.ptvMessage) };
     else if (msg.audioMessage) m = { ...m, type: "audio", audio: midia("audio", msg.audioMessage) };
     else if (msg.documentMessage || msg.documentWithCaptionMessage) {
       const o = msg.documentMessage ?? msg.documentWithCaptionMessage?.message?.documentMessage;
@@ -303,7 +322,9 @@ async function mensagem(conta: any, pn: string, d: any) {
     else if (msg.locationMessage) m = { ...m, type: "location", location: { latitude: msg.locationMessage.degreesLatitude, longitude: msg.locationMessage.degreesLongitude, name: msg.locationMessage.name } };
     else if (msg.contactMessage) m = { ...m, type: "contacts", contacts: [{ name: { formatted_name: msg.contactMessage.displayName }, phones: [{ phone: (String(msg.contactMessage.vcard ?? "").match(/waid=(\d+)/) ?? [])[1] ?? "" }] }] };
     else if (msg.buttonsResponseMessage || msg.listResponseMessage) m = { ...m, type: "text", text: { body: msg.buttonsResponseMessage?.selectedDisplayText ?? msg.listResponseMessage?.title ?? "" } };
-    else if (msg.protocolMessage || msg.senderKeyDistributionMessage) return;
+    else if (msg.pollCreationMessage || msg.pollCreationMessageV3) m = { ...m, type: "text", text: { body: "📊 Enquete: " + ((msg.pollCreationMessage ?? msg.pollCreationMessageV3)?.name ?? "") } };
+    else if (msg.contactsArrayMessage) m = { ...m, type: "text", text: { body: "👤 Contatos: " + ((msg.contactsArrayMessage.contacts ?? []).map((c: any) => c?.displayName).filter(Boolean).join(", ")) } };
+    else if (msg.liveLocationMessage) m = { ...m, type: "location", location: { latitude: msg.liveLocationMessage.degreesLatitude, longitude: msg.liveLocationMessage.degreesLongitude, name: "Localização em tempo real" } };
     else m = { ...m, type: "text", text: { body: "(tipo de mensagem não suportado)" } };
 
     const { data: itens, error } = await admin.rpc("wa_processar_webhook", {
@@ -313,19 +334,68 @@ async function mensagem(conta: any, pn: string, d: any) {
 
     for (const it of (itens ?? []) as any[]) {
       if (it.media_id) {
-        const b64: string | undefined = msg.base64 ?? d?.base64;
-        if (!b64) continue;
-        const mime = String(it.mime ?? "application/octet-stream");
-        const ext = mime.split("/")[1]?.split(";")[0] ?? "bin";
-        const caminho = `${it.empresa_id}/${it.conversa_id}/${it.mensagem_id}.${ext}`;
-        const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-        const { error: e2 } = await admin.storage.from("whatsapp").upload(caminho, bytes, { contentType: mime, upsert: true });
-        if (!e2) await admin.rpc("wa_midia_salva", { p_mensagem: it.mensagem_id, p_caminho: caminho });
+        const b64 = await baseDe(conta, inst(pn), id, bruto, d);
+        if (!b64) { console.error("qr midia sem arquivo", id); continue; }
+        await salvarArquivo(it.empresa_id, it.conversa_id, it.mensagem_id, String(it.mime ?? "application/octet-stream"), b64);
       } else if (it.auto && it.texto) {
         await enviarTexto(conta, it.conversa_id, it.para, it.texto, "sistema");
       }
     }
   } catch (e) { console.error("qr mensagem", e); }
+}
+
+const inst = (pn: string) => pn.slice(3);
+const TECNICAS = new Set(["messageContextInfo", "base64", "senderKeyDistributionMessage", "mediaUrl"]);
+// Tira os envelopes que o WhatsApp põe em volta da mensagem (temporária, visualização única, documento com legenda, edição)
+function desembrulhar(msg: any): any {
+  let m = msg ?? {};
+  for (let i = 0; i < 5; i++) {
+    const dentro = m?.ephemeralMessage?.message ?? m?.viewOnceMessage?.message ?? m?.viewOnceMessageV2?.message
+      ?? m?.viewOnceMessageV2Extension?.message ?? m?.documentWithCaptionMessage?.message ?? m?.editedMessage?.message;
+    if (!dentro) break;
+    m = dentro;
+  }
+  return m;
+}
+// O que saiu pelo celular, já no formato do CRM. o = parte da mensagem que tem o arquivo
+function conteudoSaida(msg: any): { tipo: string; texto: string; o?: any; rotulo?: string } | null {
+  const leg = (o: any) => String(o?.caption ?? "");
+  if (msg.conversation != null || msg.extendedTextMessage) return { tipo: "text", texto: String(msg.conversation ?? msg.extendedTextMessage?.text ?? "") };
+  if (msg.imageMessage) return { tipo: "image", texto: leg(msg.imageMessage), o: msg.imageMessage, rotulo: "📷 Foto" };
+  if (msg.videoMessage || msg.ptvMessage) { const o = msg.videoMessage ?? msg.ptvMessage; return { tipo: "video", texto: leg(o), o, rotulo: "🎬 Vídeo" }; }
+  if (msg.audioMessage) return { tipo: "audio", texto: "", o: msg.audioMessage, rotulo: "🎤 Áudio" };
+  if (msg.documentMessage) return { tipo: "document", texto: leg(msg.documentMessage), o: msg.documentMessage, rotulo: "📄 " + (msg.documentMessage.fileName ?? "Documento") };
+  if (msg.stickerMessage) return { tipo: "sticker", texto: "", o: msg.stickerMessage, rotulo: "Figurinha" };
+  if (msg.contactMessage) return { tipo: "text", texto: "👤 Contato: " + (msg.contactMessage.displayName ?? "") };
+  if (msg.contactsArrayMessage) return { tipo: "text", texto: "👤 Contatos: " + (msg.contactsArrayMessage.contacts ?? []).map((c: any) => c?.displayName).filter(Boolean).join(", ") };
+  if (msg.locationMessage || msg.liveLocationMessage) return { tipo: "text", texto: "📍 Localização" + ((msg.locationMessage?.name) ? ": " + msg.locationMessage.name : "") };
+  if (msg.pollCreationMessage || msg.pollCreationMessageV3) return { tipo: "text", texto: "📊 Enquete: " + ((msg.pollCreationMessage ?? msg.pollCreationMessageV3)?.name ?? "") };
+  if (msg.buttonsResponseMessage || msg.listResponseMessage) return { tipo: "text", texto: msg.buttonsResponseMessage?.selectedDisplayText ?? msg.listResponseMessage?.title ?? "" };
+  if (msg.templateMessage || msg.buttonsMessage || msg.listMessage || msg.interactiveMessage) {
+    const t = msg.buttonsMessage?.contentText ?? msg.listMessage?.description ?? msg.templateMessage?.hydratedTemplate?.hydratedContentText ?? msg.interactiveMessage?.body?.text ?? "";
+    return { tipo: "text", texto: String(t || "(mensagem com botões enviada pelo celular)") };
+  }
+  return { tipo: "text", texto: "(mensagem enviada pelo celular)" };
+}
+// Arquivo da mensagem: vem junto no aviso; se não vier (arquivos grandes), pede ao servidor do QR Code
+async function baseDe(conta: any, instancia: string, id: string, bruto: any, d: any): Promise<string | null> {
+  const b64 = bruto?.base64 ?? d?.base64;
+  if (typeof b64 === "string" && b64.length) return b64;
+  try {
+    const evo = await evoDe(conta.empresa_id);
+    if (!evo) return null;
+    const r = await chamar(evo, `/chat/getBase64FromMediaMessage/${instancia}`, "POST", { message: { key: { id } }, convertToMp4: false });
+    const b = r.ok ? (r.j?.base64 ?? null) : null;
+    return typeof b === "string" && b.length ? b.replace(/^data:[^,]*,/, "") : null;
+  } catch { return null; }
+}
+async function salvarArquivo(empresa: string, conversa: string, mensagem: string, mime: string, b64: string) {
+  const ext = (mime.split("/")[1]?.split(";")[0] ?? "bin").trim() || "bin";
+  const caminho = `${empresa}/${conversa}/${mensagem}.${ext}`;
+  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  const { error } = await admin.storage.from("whatsapp").upload(caminho, bytes, { contentType: mime, upsert: true });
+  if (error) { console.error("qr arquivo", error); return; }
+  await admin.rpc("wa_midia_salva", { p_mensagem: mensagem, p_caminho: caminho });
 }
 
 // Converte o histórico da Evolution e grava em lotes (conversas encerradas, sem automações)
@@ -336,7 +406,7 @@ async function importar(pn: string, lista: any[]) {
     const q = quem(d);
     if (ignorar(q.jid)) continue;
     const fone = q.fone, lid = q.lid;
-    const msg = d?.message ?? {};
+    const msg = desembrulhar(d?.message ?? {});
     if ((!fone && !lid) || !key.id || msg.protocolMessage || msg.senderKeyDistributionMessage || msg.reactionMessage) continue;
     const texto = textoHistorico(msg);
     if (!texto) continue;
@@ -354,7 +424,7 @@ async function importar(pn: string, lista: any[]) {
 }
 
 function textoHistorico(msg: any): string {
-  const m = msg?.ephemeralMessage?.message ?? msg?.viewOnceMessage?.message ?? msg?.viewOnceMessageV2?.message ?? msg;
+  const m = desembrulhar(msg);
   const leg = (o: any) => (o?.caption ? " " + o.caption : "");
   if (m?.conversation || m?.extendedTextMessage) return m.conversation ?? m.extendedTextMessage?.text ?? "";
   if (m?.imageMessage) return "📷 Foto" + leg(m.imageMessage);
@@ -367,11 +437,6 @@ function textoHistorico(msg: any): string {
   if (m?.locationMessage) return "📍 Localização";
   if (m?.buttonsResponseMessage || m?.listResponseMessage) return m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? "";
   return "";
-}
-
-function textoDe(msg: any) {
-  return msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? msg?.videoMessage?.caption
-    ?? (msg?.audioMessage ? "🎤 Áudio" : msg?.imageMessage ? "📷 Imagem" : msg?.documentMessage ? "📄 " + (msg.documentMessage.fileName ?? "Documento") : "");
 }
 
 async function enviarTexto(conta: any, conversa: string, para: string, texto: string, autor: string) {

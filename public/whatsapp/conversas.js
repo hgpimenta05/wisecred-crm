@@ -792,6 +792,7 @@ const balao = (m, rs, cid) => { rs = rs || {}; const q = cid && WA.busca[cid]; c
   ${m.template ? `<small class="tag">Modelo: ${esc(m.template.nome)}</small>` : ''}
   ${m.tipo === 'contacts' && m.midia && m.midia.contatos ? '' : `<p>${marca(textoMsg(m), q)}</p>`}
   <small class="h">${new Date(m.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} ${m.direcao==='saida' ? (ICONE_ST[m.status]||'') : ''}</small>
+  ${m.apagada_em ? `<small class="wa-apagada">🚫 ${m.direcao === 'entrada' ? 'O cliente apagou esta mensagem no WhatsApp' : 'Apagada no WhatsApp'}</small>` : ''}
   ${m.status==='failed' ? `<small class="erro">${esc((m.erro && (m.erro[0]||m.erro).message) || 'Não enviada')}</small>` : ''}
   ${reac.length ? `<span class="wa-reac" title="Reação do cliente">${reac.map(r => esc(r.texto)).join('')}</span>` : ''}
   ${cid && m.wamid && WA.temCfg ? `<span class="wa-b-acts"><button data-act="wa-responder" data-id="${m.id}" title="Responder citando" aria-label="Responder citando">↩</button><button data-act="wa-reagir" data-id="${m.id}" title="Reagir" aria-label="Reagir">😀</button><button data-act="wa-encaminhar" data-id="${m.id}" title="Encaminhar" aria-label="Encaminhar">↪</button></span>` : ''}
@@ -2392,7 +2393,7 @@ label.wa-raio{display:inline-flex;align-items:center;justify-content:center;curs
 .wa-conta{background:var(--surface,#fff);border:1px solid var(--line,#dce1e9);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .wa-conta h3{margin:0;font-size:15px}.wa-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .wa-grade label{display:flex;flex-direction:column;gap:4px;font-size:13px;max-width:none}.wa-conta .wa-acoes{align-items:center}.wa-nota{font-size:12px;color:var(--muted,#5a6576);margin:0}
-.wa-transc{display:block;font-size:12.5px;font-style:italic;opacity:.85;margin:0 0 4px;max-width:300px}.wa-transc-btn{font-size:12px;display:block;margin-bottom:4px}
+.wa-apagada{display:block;font-size:11.5px;font-style:italic;color:#b42318;margin-top:2px}.wa-transc{display:block;font-size:12.5px;font-style:italic;opacity:.85;margin:0 0 4px;max-width:300px}.wa-transc-btn{font-size:12px;display:block;margin-bottom:4px}
 .wa-chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);vertical-align:1px}
 .wa-disp-cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.wa-disp-cab h3{margin:0 0 2px}
 .wa-disp{border:1px solid var(--line,#dce1e9);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
