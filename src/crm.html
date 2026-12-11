@@ -413,7 +413,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
     <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.41</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.42</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -710,7 +710,7 @@ const ACT_PERM = {
   'novo-lanc':['financeiro','criar'], 'editar-lanc':['financeiro','editar'], 'excluir-lanc':['financeiro','excluir'],
   'novo-usuario':['empresa','criar'], 'novo-grupo':['empresa','criar'], 'novo-comunicado':['empresa','criar'], 'editar-usuario':['empresa','editar'], 'editar-grupo':['empresa','editar'], 'editar-comunicado':['empresa','editar'],
   'excluir-usuario':['empresa','excluir'], 'excluir-grupo':['empresa','excluir'], 'excluir-comunicado':['empresa','excluir'],
-  'cad-rm':['admin','editar'], 'add-item':['admin','editar'], 'det-editar':['admin','editar'], 'novo-status-cad':['admin','editar'], 'editar-status-cad':['admin','editar'], 'st-mover':['admin','editar'], 'st-rm':['admin','editar'], 'feriado-rm':['admin','editar'], 'importar':['admin','editar'], 'rm-material':['admin','editar'],
+  'cad-rm':['admin','editar'], 'add-item':['admin','editar'], 'det-editar':['admin','editar'], 'novo-status-cad':['admin','editar'], 'editar-status-cad':['admin','editar'], 'st-mover':['admin','editar'], 'st-rm':['admin','editar'], 'feriado-rm':['admin','editar'], 'importar':['admin','editar'], 'importar-prop':['admin','editar'], 'imp-modelo-cli':['admin','ver'], 'imp-modelo-prop':['admin','ver'], 'rm-material':['admin','editar'],
   'exportar':['exportar','ver'], 'baixar-tela':['exportar','ver'], 'imprimir':['exportar','ver'], 'imp-modelo':['comissao','criar']
 };
 const ROTA_MOD = {painel:'painel', clientes:'clientes', propostas:'propostas', esteira:'esteira', atendimento:'atendimento', relatorios:'relatorios', comissao:'comissao', financeiro:'financeiro', admin:'admin', empresa:'empresa', alertas:'propostas', conversas:'atendimento'};
@@ -1673,7 +1673,7 @@ document.addEventListener('dragend', () => { if(escolArr){ escolArr = null; docu
 const ADM = [['bancos','Bancos'],['borderos','Borderôs / malotes'],['operacoes','Operações'],['origens','Origem da venda'],['promotoras','Promotoras'],['convenios','Produtos / convênios'],['status','Status de proposta'],['metas','Metas'],['materiais','Materiais de apoio'],['importacoes','Importações'],['lojas','Lojas e vendedores']];
 const ADM_DESC = { bancos:'Bancos usados na digitação das propostas.', borderos:'Malotes e borderôs de envio de propostas ao banco ou à promotora.', operacoes:'Tipos de operação: novo, refinanciamento, portabilidade e outros.',
   origens:'De onde veio a venda.', promotoras:'Promotoras com que a Wisecred trabalha.', convenios:'Produtos e convênios atendidos.', status:'Status da esteira. A ordem define as colunas e a situação define os totais do painel.',
-  metas:'Meta mensal de produção por vendedor, comparada com o realizado.', materiais:'Roteiros, tabelas e links úteis para a equipe.', importacoes:'Traga clientes de uma planilha, como a exportação do eCorban.', lojas:'Lojas com endereço, contatos, gerentes e vendedores, como no eCorban.', pastas:'Pastas que aparecem na ficha de cada cliente para guardar os documentos.' };
+  metas:'Meta mensal de produção por vendedor, comparada com o realizado.', materiais:'Roteiros, tabelas e links úteis para a equipe.', importacoes:'Traga clientes e propostas de uma planilha (Excel ou CSV), com planilha modelo para baixar.', lojas:'Lojas com endereço, contatos, gerentes e vendedores, como no eCorban.', pastas:'Pastas que aparecem na ficha de cada cliente para guardar os documentos.' };
 const slug = v => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,80) || 'x';
 function vAdmin(){
   const t = ADM.some(([k]) => k===S.adm) ? S.adm : 'bancos';
@@ -1785,7 +1785,7 @@ const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').
 const MAPA_IMP = { cpf:['cpf','cpfcnpj','documento','cpfcliente'], nome:['nome','nomecliente','cliente','nomeempresa','nomecompleto'], nascimento:['nascimento','datanascimento','dtnascimento','datadenascimento','datanascimentoabertura'],
   tel1:['telefone','celular','fone','telefone1','whatsapp','celular1','telefonecelular'], tel2:['telefone2','celular2','fone2','telefonefixo'], email:['email','emailcliente'], convenio:['convenio','produto','produtoconvenio'],
   beneficio:['beneficio','matricula','nb','numerobeneficio','beneficiomatricula'], cidade:['cidade','municipio'], uf:['uf','estado'], nomeMae:['nomemae','mae','nomedamae'], sexo:['sexo'], salario:['salario','renda'], endereco:['endereco','logradouro'], bairro:['bairro'], cep:['cep'] };
-function lerCSV(txt){ txt = txt.replace(/^﻿/, ''); const prim = txt.split(/\r?\n/)[0] || ''; const sep = (prim.split(';').length >= prim.split(',').length) ? ';' : ',';
+function lerCSVLinhas(txt){ txt = String(txt).replace(/^\uFEFF/, ''); const prim = txt.split(/\r?\n/)[0] || ''; const sep = (prim.split(';').length >= prim.split(',').length) ? ';' : ',';
   const rows = []; let row = [], cell = '', q = false;
   for(let i=0;i<txt.length;i++){ const ch = txt[i];
     if(q){ if(ch==='"'){ if(txt[i+1]==='"'){ cell+='"'; i++; } else q=false; } else cell+=ch; }
@@ -1793,8 +1793,8 @@ function lerCSV(txt){ txt = txt.replace(/^﻿/, ''); const prim = txt.split(/\r?
   if(cell!=='' || row.length){ row.push(cell); rows.push(row); }
   return rows.filter(r => r.some(c => String(c).trim()!=='')); }
 const dataBR = s => { s = String(s||'').trim(); let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/); if(m) return `${m[3].length===2 ? '20'+m[3] : m[3]}-${pad(m[2])}-${pad(m[1])}`; m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ''; };
-function prepararImport(txt, nomeArq){
-  const rows = lerCSV(txt); if(rows.length < 2){ S.imp = {erro:'O arquivo não tem linhas de dados. Confira se a primeira linha tem os nomes das colunas.'}; render(); return; }
+function prepararImport(rows, nomeArq){
+  if(rows.length < 2){ S.imp = {erro:'O arquivo não tem linhas de dados. Confira se a primeira linha tem os nomes das colunas.'}; render(); return; }
   const cab = rows[0].map(norm); const idx = {}; for(const [campo, nomes] of Object.entries(MAPA_IMP)){ const i = cab.findIndex(c => nomes.includes(c)); if(i>=0) idx[campo] = i; }
   if(idx.cpf==null || idx.nome==null){ S.imp = {erro:'Não encontrei as colunas de CPF e de nome. A primeira linha precisa ter esses títulos.'}; render(); return; }
   const existentes = new Set(clientesArr().map(c => dig(c.cpf))); const vistos = new Set();
@@ -1815,18 +1815,90 @@ function previewImp(){ const I = S.imp; if(I.erro) return `<div class="warnbox">
   ${I.linhas.slice(0,50).map(l => `<tr><td class="num">${l.linha}</td><td>${h(l.c.nome)}</td><td class="mono">${h(fDoc(l.c.cpf))}</td><td>${h(l.c.convenio)}</td><td>${h([l.c.cidade,l.c.uf].filter(Boolean).join(' / '))}</td><td><span class="pill c-${SIT_IMP[l.sit][1]}">${SIT_IMP[l.sit][0]}</span></td></tr>`).join('')}
   </tbody></table></div>${I.linhas.length>50 ? `<p class="muted" style="margin:0;font-size:12.5px">Mostrando as 50 primeiras linhas.</p>` : ''}
   <div class="actions"><button class="btn pri" data-act="importar" ${novos && !I.rodando ? '' : 'disabled'}>${I.rodando ? h(I.rodando) : `Importar ${novos} ${plural(novos,'cliente novo','clientes novos')}`}</button><button class="btn" data-act="cancelar-import">Descartar</button></div>`; }
-function aImport(){ return `<div class="panel"><header><h2>Importar clientes</h2></header><div class="body" style="display:flex;flex-direction:column;gap:12px">
-    <p style="margin:0">Salve a planilha como CSV, com os nomes das colunas na primeira linha. Reconheço CPF, Nome, Nascimento, Telefone ou Celular, E-mail, Convênio, Benefício ou Matrícula, Endereço, Bairro, CEP, Cidade, UF, Nome da mãe, Sexo e Salário. O CPF é validado e duplicados ficam de fora.</p>
-    <label class="f" style="max-width:420px">Arquivo CSV<input type="file" id="arqImport" accept=".csv,text/csv,text/plain"></label>
+function aImport(){ return `<div class="panel"><header><h2>Importar clientes</h2><button class="btn" data-act="imp-modelo-cli">Baixar planilha modelo</button></header><div class="body" style="display:flex;flex-direction:column;gap:12px">
+    <p style="margin:0">Use a planilha modelo ou qualquer planilha (Excel .xlsx ou CSV) com os nomes das colunas na primeira linha. Reconheço CPF, Nome, Nascimento, Telefone ou Celular, E-mail, Convênio, Benefício ou Matrícula, Endereço, Bairro, CEP, Cidade, UF, Nome da mãe, Sexo e Salário. O CPF é validado e duplicados ficam de fora.</p>
+    <label class="f" style="max-width:420px">Planilha (.xlsx ou .csv)<input type="file" id="arqImport" accept=".csv,.xlsx,.xls,text/csv,text/plain"></label>
     ${S.imp ? previewImp() : ''}
   </div></div>
-  <div class="panel"><header><h2>Importar propostas</h2><span class="chip">Em preparação</span></header><div class="body"><p class="muted" style="margin:0">Para montar a importação das propostas preciso de uma exportação de propostas do eCorban, mesmo com poucas linhas, para conferir as colunas.</p></div></div>
+  <div class="panel"><header><h2>Importar propostas</h2><button class="btn" data-act="imp-modelo-prop">Baixar planilha modelo</button></header><div class="body" style="display:flex;flex-direction:column;gap:12px">
+    <p style="margin:0">Cada linha é uma proposta. O cliente é achado pelo CPF; se ainda não existir e a linha tiver o nome, o cliente é cadastrado junto. Banco é obrigatório. Reconheço também Data, Promotora, Convênio, Operação, Tabela, Nº da proposta, Nº do contrato, Valor da operação, Saldo devedor, Valor líquido, Valor da parcela, Prazo, Status, Vendedor, Loja, Benefício e Observações.</p>
+    <label class="f" style="max-width:420px">Planilha (.xlsx ou .csv)<input type="file" id="arqImportProp" accept=".csv,.xlsx,.xls,text/csv,text/plain"></label>
+    ${S.impP ? previewImpP() : ''}
+  </div></div>
   ${painelExemplos()}`; }
 function painelExemplos(){ const nEx = clientesArr().filter(c=>c.exemplo).length + propostasArr().filter(p=>p.exemplo).length + Object.values(S.tabelas).filter(t=>t.exemplo).length;
   return `<div class="panel"><header><h2>Dados de exemplo</h2></header><div class="body" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
     <span class="muted">${nEx ? `${nEx} registros fictícios marcados como “Exemplo” para testar. Apague quando for começar a usar de verdade.` : 'Nenhum dado de exemplo no sistema.'}</span>
     ${nEx ? `<button class="btn danger ${S.armado==='ex'?'armed':''}" data-act="apagar-exemplos">${S.armado==='ex'?'Confirmar: apagar exemplos':'Apagar dados de exemplo'}</button>` : ''}
   </div></div>`; }
+/* v0.9.42: leitura de planilha (.xlsx ou .csv) e importação de propostas */
+async function lerPlanilhaImp(arq){
+  if(/\.xlsx?$/i.test(arq.name)){ const X = await carregarXLSX(); const wb = X.read(await arq.arrayBuffer(), {type:'array', cellDates:true}); const ws = wb.Sheets[wb.SheetNames[0]];
+    return X.utils.sheet_to_json(ws, {header:1, raw:true, defval:''}).map(r => r.map(v => v instanceof Date ? `${pad(v.getDate())}/${pad(v.getMonth()+1)}/${v.getFullYear()}` : typeof v==='number' ? String(v).replace('.', ',') : String(v ?? '')))
+      .filter(r => r.some(c => String(c).trim()!=='')); }
+  const ler = enc => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result||'')); fr.onerror = erro; fr.readAsText(arq, enc); });
+  let txt = await ler('utf-8'); if(txt.includes('�')) txt = await ler('windows-1252'); return lerCSVLinhas(txt); }
+const MODELO_CLI = [['CPF','Nome','Nascimento','Telefone','Telefone 2','E-mail','Convênio','Benefício','Endereço','Bairro','CEP','Cidade','UF','Nome da mãe','Sexo','Salário'],
+  ['123.456.789-09','MARIA DA SILVA (EXEMPLO)','15/03/1958','(61) 99999-0000','','maria@exemplo.com','INSS','1234567890','Rua Exemplo, 100','Centro','70000-000','Brasília','DF','JOANA DA SILVA','F','3.500,00']];
+const MODELO_PROP = [['CPF','Nome do cliente','Data','Banco','Promotora','Convênio','Operação','Tabela','Nº da proposta','Nº do contrato','Valor da operação','Saldo devedor','Valor líquido','Valor da parcela','Prazo','Status','Vendedor','Loja','Benefício','Observações'],
+  ['123.456.789-09','MARIA DA SILVA (EXEMPLO)','10/12/2026','C6 Bank','Prospecta','INSS','NOVO','','987654','','10.000,00','','9.800,00','250,00','84','','Hugo','Matriz','1234567890','Apague esta linha de exemplo']];
+const MAPA_IMP_P = { cpf:['cpf','cpfcnpj','cpfcliente','documento'], nome:['nome','nomecliente','cliente','nomedocliente'], data:['data','datacadastro','datadigitacao','dtcadastro','datadaproposta','datadigitada'],
+  banco:['banco','bancoorigem','instituicao'], promotora:['promotora'], convenio:['convenio','produto','produtoconvenio'], operacao:['operacao','tipooperacao','tipodeoperacao','tipo'], tabela:['tabela','nometabela'],
+  numProposta:['ndaproposta','nproposta','numproposta','numerodaproposta','numeroproposta','proposta','ade','nade'], numContrato:['ndocontrato','ncontrato','numcontrato','numerodocontrato','numerocontrato','contrato'],
+  valorFinanciado:['valordaoperacao','valoroperacao','valorfinanciado','valorbruto','valor'], valorDivida:['saldodevedor','valordivida','saldo','valordadivida'], valorLiberado:['valorliquido','valorliberado','liquido','troco'],
+  valorParcela:['valordaparcela','valorparcela','parcela'], prazo:['prazo','parcelas','qtdparcelas'], status:['status','situacao'], vendedor:['vendedor','corretor','digitador'], loja:['loja'],
+  beneficio:['beneficio','matricula','nb'], obs:['observacoes','observacao','obs'] };
+function prepararImportProp(rows, nomeArq){
+  if(rows.length < 2){ S.impP = {erro:'O arquivo não tem linhas de dados. Confira se a primeira linha tem os nomes das colunas.'}; render(); return; }
+  const cab = rows[0].map(norm); const idx = {}; for(const [campo, nomes] of Object.entries(MAPA_IMP_P)){ const i = cab.findIndex(c => nomes.includes(c)); if(i>=0) idx[campo] = i; }
+  if(idx.cpf==null || idx.banco==null){ S.impP = {erro:'Não encontrei as colunas de CPF e de banco. A primeira linha precisa ter esses títulos.'}; render(); return; }
+  const C = cad(); const porNome = (lista, v) => { const n = norm(v); return n ? (lista.find(x => norm(x)===n) || '') : ''; };
+  const stNomes = (C.status||[]).map(x => x.nome); const stPadrao = stNomes[0] || 'Digitada';
+  const cliPorCpf = {}; clientesArr().forEach(c => { const d = dig(c.cpf); if(d) cliPorCpf[d] = c; });
+  const chave = p => p.numProposta ? norm(p.banco) + '|' + norm(p.numProposta) : '';
+  const existentes = new Set(propostasArr().map(chave).filter(Boolean)); const vistos = new Set(); const novosCli = {};
+  const linhas = rows.slice(1).map((r, n) => { const g = k => idx[k]!=null ? String(r[idx[k]]??'').trim() : '';
+    let cpf = dig(g('cpf')); if(cpf.length>=8 && cpf.length<11) cpf = cpf.padStart(11,'0');
+    const banco = porNome(C.bancos, g('banco')) || g('banco'); const tabNome = g('tabela');
+    const tab = tabNome ? Object.values(S.tabelas||{}).find(t => norm(t.nome)===norm(tabNome) && (!t.banco || norm(t.banco)===norm(banco))) : null;
+    const stIn = g('status'); const st = porNome(stNomes, stIn);
+    const p = { cpf, nomeCli:g('nome'), data:dataBR(g('data')) || hoje(), banco, promotora:porNome(C.promotoras, g('promotora')) || g('promotora'), convenio:porNome(C.convenios, g('convenio')) || g('convenio'),
+      operacao:porNome(C.operacoes, g('operacao')) || g('operacao').toUpperCase() || 'NOVO', tabelaId:tab ? tab.id : '', tabelaTxt:tab ? tab.nome : tabNome, numProposta:g('numProposta'), numContrato:g('numContrato'),
+      valorFinanciado:lerValor(g('valorFinanciado')), valorDivida:lerValor(g('valorDivida')), valorLiberado:lerValor(g('valorLiberado')), valorParcela:lerValor(g('valorParcela')), prazo:parseInt(dig(g('prazo')),10)||0,
+      status:st || stPadrao, statusAviso:stIn && !st ? stIn : '', vendedor:porNome(C.vendedores, g('vendedor')) || g('vendedor'), loja:porNome(C.lojas, g('loja')) || g('loja'), beneficio:g('beneficio'), obs:g('obs') };
+    const cli = cliPorCpf[cpf]; let sit = 'ok';
+    if(!(cpf.length===14 ? cnpjValido(cpf) : cpfValido(cpf))) sit = 'invalido'; else if(!banco) sit = 'sembanco';
+    else if(!cli && !p.nomeCli && !novosCli[cpf]) sit = 'semcli';
+    else { const k = chave(p); if(k && existentes.has(k)) sit = 'existe'; else if(k && vistos.has(k)) sit = 'repetido'; else { if(k) vistos.add(k); if(!cli){ sit = 'novocli'; novosCli[cpf] = novosCli[cpf] || p.nomeCli; } } }
+    return {linha:n+2, p, sit}; });
+  S.impP = { arquivo:nomeArq, linhas, colunas:Object.keys(idx) }; render(); }
+const SIT_IMP_P = { ok:['Nova','ave'], novocli:['Nova + cliente novo','ave'], existe:['Já cadastrada','pen'], repetido:['Repetida no arquivo','pen'], semcli:['Cliente não achado','can'], invalido:['CPF inválido','can'], sembanco:['Sem banco','can'] };
+function previewImpP(){ const I = S.impP; if(I.erro) return `<div class="warnbox">${h(I.erro)}</div>`;
+  const cont = {}; I.linhas.forEach(l => { cont[l.sit] = (cont[l.sit]||0)+1; }); const vai = (cont.ok||0) + (cont.novocli||0); const avisos = I.linhas.filter(l => ['ok','novocli'].includes(l.sit) && l.p.statusAviso).length;
+  const semTab = I.linhas.filter(l => ['ok','novocli'].includes(l.sit) && l.p.tabelaTxt && !l.p.tabelaId).length;
+  return `<div class="sit" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${Object.entries(SIT_IMP_P).map(([k,[r,c]]) => `<div class="c c-${c}"><span>${r}</span><b>${cont[k]||0}</b></div>`).join('')}</div>
+  <p class="muted" style="margin:0;font-size:12.5px">Arquivo ${h(I.arquivo)} · ${I.linhas.length} linhas · colunas reconhecidas: ${h(I.colunas.join(', '))}. Propostas já cadastradas (mesmo banco e nº da proposta) não são alteradas.${avisos ? ` ${avisos} ${plural(avisos,'linha tem','linhas têm')} status que não existe no CRM; entram como “${h(((cad().status||[])[0]||{}).nome||'Digitada')}” e o status original vai para as observações.` : ''}${semTab ? ` ${semTab} ${plural(semTab,'tabela não foi achada','tabelas não foram achadas')} no CRM; o nome fica na proposta, sem comissão.` : ''}</p>
+  <div class="tablewrap"><table><thead><tr><th>Linha</th><th>CPF</th><th>Cliente</th><th>Banco</th><th>Operação</th><th class="num">Valor</th><th class="num">Parcela</th><th>Status</th><th>Situação</th></tr></thead><tbody>
+  ${I.linhas.slice(0,50).map(l => { const c = S.clientes[(clientesArr().find(x => dig(x.cpf)===l.p.cpf)||{}).id] || {}; return `<tr><td class="num">${l.linha}</td><td class="mono">${h(fDoc(l.p.cpf))}</td><td>${h(c.nome || l.p.nomeCli)}</td><td>${h(l.p.banco)}</td><td>${h(l.p.operacao)}</td><td class="num">${money(l.p.valorFinanciado || l.p.valorLiberado)}</td><td class="num">${money(l.p.valorParcela)}</td><td>${h(l.p.status)}</td><td><span class="pill c-${SIT_IMP_P[l.sit][1]}">${SIT_IMP_P[l.sit][0]}</span></td></tr>`; }).join('')}
+  </tbody></table></div>${I.linhas.length>50 ? `<p class="muted" style="margin:0;font-size:12.5px">Mostrando as 50 primeiras linhas.</p>` : ''}
+  <div class="actions"><button class="btn pri" data-act="importar-prop" ${vai && !I.rodando ? '' : 'disabled'}>${I.rodando ? h(I.rodando) : `Importar ${vai} ${plural(vai,'proposta','propostas')}`}</button><button class="btn" data-act="cancelar-import-prop">Descartar</button></div>`; }
+async function executarImportProp(){ const I = S.impP; if(!I || !I.linhas || I.rodando) return; const alvo = I.linhas.filter(l => ['ok','novocli'].includes(l.sit)); let feitos = 0, clis = 0;
+  const agora = new Date().toISOString(); let cod = propostasArr().reduce((m,x) => Math.max(m, +x.codigo||0), 0);
+  const salvar = async (col, id, d) => { if(S.modo==='db') await db.doc(col+'/'+id).set(d); aplicar(col, id, d); };
+  for(const l of alvo){ const q = l.p;
+    try { let cli = clientesArr().find(x => dig(x.cpf)===q.cpf);
+      if(!cli){ const cid = novoId(); cli = { id:cid, nome:q.nomeCli, cpf:q.cpf, telefones:[], email:'', convenio:q.convenio, beneficios: q.beneficio ? [{convenio:q.convenio, numero:q.beneficio, especie:'', orgao:'', margem:0}] : [], estadoCivil:'', rg:'', listaNegra:false, falecido:false, analfabeto:false, origem:'Importação', obs:'', criadoEm:agora, importadoEm:agora, criadoPorLogin:S.meLogin||'' };
+        await salvar('clientes', cid, cli); clis++; }
+      const id = novoId(); cod++; const obs = [q.obs, q.statusAviso ? `Status na planilha: ${q.statusAviso}` : ''].filter(Boolean).join('\n');
+      const p = { id, codigo:cod, clienteId:cli.id, beneficio:q.beneficio, convenio:q.convenio, data:q.data, banco:q.banco, promotora:q.promotora, operacao:q.operacao, numProposta:q.numProposta, numContrato:q.numContrato,
+        valorFinanciado:q.valorFinanciado, valorDivida:q.valorDivida, valorLiberado:q.valorLiberado, valorParcela:q.valorParcela, prazo:q.prazo, ...camposTabela(q.tabelaId), tabela:q.tabelaId ? (S.tabelas[q.tabelaId]||{}).nome||q.tabelaTxt : q.tabelaTxt,
+        loja:q.loja, vendedor:q.vendedor, participante:'', origemVenda:'Importação', portabilidade:/port/i.test(q.operacao) ? 'Sim' : '', portContratos:[], obs,
+        status:q.status, statusEm:agora, criadoEm:agora, atualizadoEm:agora, importadoEm:agora, criadoPor:autor(), historico:[{de:'', para:q.status, em:agora, por:autor(), motivo:'Proposta importada de planilha'}] };
+      await salvar('propostas', id, p); l.sit = 'existe'; feitos++; }
+    catch(e){ toast(msgErro(e), true); break; }
+    if(feitos % 10 === 0){ I.rodando = `Importando… ${feitos} de ${alvo.length}`; render(); } }
+  if(S.modo!=='db') localSalvar(); I.rodando = ''; render();
+  toast(`${feitos} ${plural(feitos,'proposta importada','propostas importadas')}${clis ? ` e ${clis} ${plural(clis,'cliente novo','clientes novos')}` : ''}.`); }
 async function executarImport(){ const I = S.imp; if(!I || !I.linhas) return; const alvo = I.linhas.filter(l => l.sit==='ok'); let feitos = 0;
   const agora = new Date().toISOString();
   for(const l of alvo){ const id = novoId(); const c = Object.assign({ id, estadoCivil:'', rg:'', listaNegra:false, falecido:false, analfabeto:false, origem:'Importação', obs:'', criadoEm:agora, importadoEm:agora }, l.c);
@@ -3158,6 +3230,10 @@ document.addEventListener('click', async ev => {
     case 'excluir-bordero': if(el.classList.contains('armed')){ try { await gravar('borderos', id, null); fecharDrawer(); toast('Borderô excluído.'); } catch(e){} } else { el.classList.add('armed'); el.textContent = 'Confirmar exclusão'; } break;
     case 'rm-material': try { await gravar('materiais', id, null); toast('Material removido.'); } catch(e){} break;
     case 'importar': executarImport(); break;
+    case 'importar-prop': executarImportProp(); break;
+    case 'cancelar-import-prop': S.impP = null; render(); break;
+    case 'imp-modelo-cli': baixarPlanilha('modelo-importacao-clientes', [{nome:'Clientes', linhas:MODELO_CLI}]); break;
+    case 'imp-modelo-prop': baixarPlanilha('modelo-importacao-propostas', [{nome:'Propostas', linhas:MODELO_PROP}]); break;
     case 'cancelar-import': S.imp = null; render(); break;
     case 'periodo': S.periodo = el.dataset.v; render(); break;
     case 'novo-cliente': formCliente(); break;
@@ -3355,9 +3431,8 @@ document.addEventListener('change', ev => {
   else if(t.id==='mesMeta'){ S.mesMeta = t.value; render(); }
   else if(t.id==='metaBase' || t.classList.contains('metaSt')) salvarMetaCfg();
   else if(t.dataset.meta!=null){ salvarMeta(t.dataset.meta, lerValor(t.value)); }
-  else if(t.id==='arqImport' && t.files && t.files[0]){ const arq = t.files[0]; const fr = new FileReader();
-    fr.onload = () => { let txt = String(fr.result||''); if(txt.includes('\uFFFD')){ const fr2 = new FileReader(); fr2.onload = () => prepararImport(String(fr2.result||''), arq.name); fr2.readAsText(arq, 'windows-1252'); } else prepararImport(txt, arq.name); };
-    fr.readAsText(arq, 'utf-8'); }
+  else if((t.id==='arqImport' || t.id==='arqImportProp') && t.files && t.files[0]){ const arq = t.files[0]; const prop = t.id==='arqImportProp';
+    lerPlanilhaImp(arq).then(rows => prop ? prepararImportProp(rows, arq.name) : prepararImport(rows, arq.name)).catch(e => { if(prop) S.impP = {erro:'Não consegui ler a planilha: ' + (e.message||e)}; else S.imp = {erro:'Não consegui ler a planilha: ' + (e.message||e)}; render(); }); }
 });
 document.addEventListener('keydown', ev => { if(ev.key==='Escape' && !$('#drawer').hidden) fecharDrawer(); });
 
