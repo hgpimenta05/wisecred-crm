@@ -196,7 +196,7 @@ th .ico-rel{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.
 .comunic{border:1px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:12px 16px;display:flex;flex-direction:column;gap:4px}.comunic b{font-size:14px}.comunic p{margin:0;white-space:pre-wrap;font-size:13.5px}
 .senha{display:flex;gap:4px;align-items:center}.senha input{flex:1;min-width:0}
 #tProp td{white-space:nowrap}
-#tProp th[data-col]{position:relative}
+#tProp th[data-col],#tTab th[data-tk]{position:relative}#tTab th[data-tk]:hover .colrz::after{background:var(--accent);width:2px;left:3px}
 .colrz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:2;touch-action:none}
 .colrz::after{content:"";position:absolute;top:25%;bottom:25%;left:4px;width:1px;background:var(--line)}
 #tProp th[data-col]:hover .colrz::after,.colrz.on::after{background:var(--accent);width:2px;left:3px}
@@ -402,7 +402,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
     <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.39</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.40</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -744,7 +744,7 @@ function render(){
   const menuWa = modoWa ? window.waMenu() : '';
   document.documentElement.classList.toggle('modo-wa', !!menuWa);
   $('#navwa').innerHTML = menuWa ? `<a href="#painel" class="wa-voltar" title="Voltar para o CRM"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7M8 12h13"/></svg><span>Voltar ao CRM</span></a>${menuWa}` : '';
-  try { aplicarOrdem(); } catch(e){} try { cssLarguras(); } catch(e){}
+  try { aplicarOrdem(); } catch(e){} try { cssLarguras(); } catch(e){} try { cssTabLarg(); } catch(e){}
   rolagens.forEach(r => { const [c, i] = [r.k.slice(0, r.k.lastIndexOf('#')), +r.k.slice(r.k.lastIndexOf('#') + 1)]; const el = $('#main').getElementsByClassName(c)[i]; if(!el) return;
     el.scrollTop = r.fim && c === 'wa-msgs' ? el.scrollHeight : r.t; el.scrollLeft = r.l; });
   audios.forEach(a => { const novo = $('#main').querySelector(`audio[data-wa-img="${CSS.escape(a.dataset.waImg)}"]`); if(novo) novo.replaceWith(a); });
@@ -1112,6 +1112,15 @@ function painelColunas(){ const c = pcfg(); const vis = c.ordem.filter(k => !c.o
   return `<div class="colpanel"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13.5px">Colunas da tabela</b><span class="muted" style="font-size:12.5px">Marque as que quer ver. Para mudar a ordem, arraste o título da coluna na tabela ou use as setas.</span><span style="display:flex;gap:6px"><button class="btn sm" data-act="col-padrao">Voltar ao padrão</button><button class="btn sm pri" data-act="colunas">Pronto</button></span></div>
   <div class="colgrid">${c.ordem.map(k => { const col = PCOLS.find(x => x.k===k); const on = !c.ocultas.includes(k); const i = vis.indexOf(k);
     return `<div class="colitem"><label><input type="checkbox" data-act="col-vis" data-k="${k}" ${on?'checked':''}> ${h(col.rot)}</label>${on ? `<button class="iconbtn" data-act="col-mover" data-k="${k}" data-d="-1" aria-label="Mover ${h(col.rot)} para a esquerda" ${i===0?'disabled':''}>←</button><button class="iconbtn" data-act="col-mover" data-k="${k}" data-d="1" aria-label="Mover ${h(col.rot)} para a direita" ${i===vis.length-1?'disabled':''}>→</button>` : ''}</div>`; }).join('')}</div></div>`; }
+/* v0.9.30: largura das colunas das tabelas de convênio (mesmo jeito das propostas, salva neste navegador) */
+const TAB_COLS = [['id','ID'],['nome','Nome'],['banco','Banco'],['prom','Promotora'],['prod','Produto'],['oper','Operação'],['prazo','Prazo',1],['vig','Vigência'],['mult','Multiplicador',1],['coef','Coef.',1],['rec','Recebimentos'],['props','Propostas',1],['sit','Situação']];
+const TKEY = 'crm-tab-larg-v1'; let tabLargCache = null;
+const tabLarg = () => { if(tabLargCache) return tabLargCache; try { tabLargCache = JSON.parse(localStorage.getItem(TKEY) || '{}') || {}; } catch(e){ tabLargCache = {}; } return tabLargCache; };
+function salvarTabLarg(L){ tabLargCache = L; try { localStorage.setItem(TKEY, JSON.stringify(L)); } catch(e){} cssTabLarg(); }
+function cssTabLarg(){ let st = $('#tcolw'); if(!st){ st = document.createElement('style'); st.id = 'tcolw'; document.head.appendChild(st); }
+  const off = document.querySelector('#tTab thead th.ck') ? 1 : 0;
+  st.textContent = Object.entries(tabLarg()).map(([k, w]) => { const i = TAB_COLS.findIndex(c => c[0]===k); if(i < 0 || !(+w > 0)) return '';
+    return `#tTab tr>:nth-child(${i + 1 + off}){width:${+w}px;min-width:${+w}px;max-width:${+w}px;white-space:normal;overflow-wrap:anywhere}`; }).join('\n'); }
 /* v0.9.1: largura das colunas de propostas */
 function cssLarguras(){ const L = pcfg().larg || {}; let st = $('#pcolw'); if(!st){ st = document.createElement('style'); st.id = 'pcolw'; document.head.appendChild(st); }
   st.textContent = Object.entries(L).filter(([k, w]) => /^[a-zA-Z]+$/.test(k) && +w > 0).map(([k, w]) => `#tProp th[data-col="${k}"],#tProp td[data-c="${k}"]{width:${+w}px;min-width:${+w}px;max-width:${+w}px;white-space:normal;overflow-wrap:anywhere}#tProp td[data-c="${k}"] .badge{white-space:normal}`).join('\n'); }
@@ -1119,10 +1128,13 @@ let rz = null, rzFim = 0;
 document.addEventListener('pointerdown', ev => { const hd = ev.target.closest && ev.target.closest('.colrz'); if(!hd) return; ev.preventDefault(); ev.stopPropagation();
   const th = hd.closest('th'); th.draggable = false; rz = {k:hd.dataset.rz, x:ev.clientX, w:th.getBoundingClientRect().width / ((typeof LAYOUT!=='undefined' && LAYOUT.fonte ? LAYOUT.fonte : 100)/100), th, hd}; hd.classList.add('on'); document.body.classList.add('redim'); try { hd.setPointerCapture(ev.pointerId); } catch(e){} }, true);
 document.addEventListener('pointermove', ev => { if(!rz) return; const z = (typeof LAYOUT!=='undefined' && LAYOUT.fonte ? LAYOUT.fonte : 100)/100; const w = Math.max(40, Math.round(rz.w + (ev.clientX - rz.x)/z));
+  if(rz.k.startsWith('t:')){ tabLargCache = Object.assign({}, tabLarg(), {[rz.k.slice(2)]: w}); cssTabLarg(); return; }
   const c = pcfg(); c.larg = Object.assign({}, c.larg, {[rz.k]: w}); pcfgCache = c; cssLarguras(); });
-document.addEventListener('pointerup', () => { if(!rz) return; const {th, hd} = rz; rz = null; rzFim = Date.now(); th.draggable = true; hd.classList.remove('on'); document.body.classList.remove('redim');
+document.addEventListener('pointerup', () => { if(!rz) return; const {th, hd, k} = rz; rz = null; rzFim = Date.now(); if(th.hasAttribute('data-col')) th.draggable = true; hd.classList.remove('on'); document.body.classList.remove('redim');
+  if(k.startsWith('t:')){ salvarTabLarg(Object.assign({}, tabLarg())); return; }
   const c = pcfg(); salvarPcfg({ordem:c.ordem, ocultas:c.ocultas, larg:c.larg}); });
-document.addEventListener('dblclick', ev => { const hd = ev.target.closest && ev.target.closest('.colrz'); if(!hd) return; const c = pcfg(); const L = Object.assign({}, c.larg); delete L[hd.dataset.rz];
+document.addEventListener('dblclick', ev => { const hd = ev.target.closest && ev.target.closest('.colrz'); if(!hd) return;
+  if(hd.dataset.rz.startsWith('t:')){ const L = Object.assign({}, tabLarg()); delete L[hd.dataset.rz.slice(2)]; salvarTabLarg(L); return; } const c = pcfg(); const L = Object.assign({}, c.larg); delete L[hd.dataset.rz];
   salvarPcfg({ordem:c.ordem, ocultas:c.ocultas, larg:L}); cssLarguras(); });
 let colArr = null;
 document.addEventListener('dragstart', ev => { if(rz){ ev.preventDefault(); return; } const th = ev.target.closest && ev.target.closest('th[data-col]'); if(!th) return; colArr = th.dataset.col; th.classList.add('dragsrc'); ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', colArr); } catch(e){} });
@@ -1352,7 +1364,7 @@ function cTabelas(){
     <span class="muted" style="font-size:12.5px;align-self:center">${l.length} de ${Object.keys(S.tabelas).length}</span>
   </div>
   ${podeSel() ? barraSelMaster('tab', l.map(t => t.id)) : ''}
-  <div class="tablewrap"><table><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}<th>ID</th><th>Nome</th><th>Banco</th><th>Promotora</th><th>Produto</th><th>Operação</th><th class="r">Prazo</th><th>Vigência</th><th class="r">Multiplicador</th><th class="r">Coef.</th><th>Recebimentos</th><th class="r">Propostas</th><th>Situação</th></tr></thead><tbody>
+  <div class="tablewrap"><table id="tTab"><thead><tr>${podeSel() ? `<th class="ck"><input type="checkbox" id="selTabTodas" aria-label="Selecionar todas" ${l.length && l.every(t => S.selTab.has(t.id)) ? 'checked' : ''}></th>` : ''}${TAB_COLS.map(([k, r, al]) => `<th data-tk="${k}" class="${al?'r':''}">${r}<span class="colrz" data-rz="t:${k}" title="Arraste para mudar a largura · clique duas vezes para voltar ao automático" aria-hidden="true"></span></th>`).join('')}</tr></thead><tbody>
   ${l.length ? l.map(t => { const [vr, vc] = vig(t); const rs = recebDe(t); return `<tr class="click" data-act="editar-tabela" data-id="${h(t.id)}">${podeSel() ? `<td class="ck"><input type="checkbox" class="selt" data-id="${h(t.id)}" aria-label="Selecionar" ${S.selTab.has(t.id)?'checked':''}></td>` : ''}<td class="num">${h(t.codigo||'')}</td><td><b>${h(t.nome)}</b>${t.exemplo?' <span class="chip ex">Exemplo</span>':''}</td><td>${h(t.banco||'Todos')}</td><td>${h(t.promotora||'Todas')}</td><td>${h(t.convenio||'Todos')}</td><td>${h(t.operacao||'Todas')}</td>
     <td class="r num">${t.prazoDe||t.prazoAte ? `${t.prazoDe||'—'} → ${t.prazoAte||'—'}` : 'Todos'}</td><td class="num">${fData(t.vigDe)||'…'} → ${t.vigAte ? fData(t.vigAte) : 'Indefinido'}</td>
     <td class="r num">${pc(t.metaPerc||0)}</td><td class="r num">${tabCoef(t) ? String(tabCoef(t)).replace('.',',') : '<span class="muted">—</span>'}</td><td>${rs.length ? `<span class="tip" tabindex="0" aria-label="Ver recebimentos">${ICO_RECEB}<span class="tipbox">${rs.map(r => h(r.nome||'Recebimento') + ': ' + [r.fixo?money(r.fixo):'', r.perc?pc(r.perc):''].filter(Boolean).join(' + ')).join('<br>')}</span></span>` : '<span class="muted">—</span>'}</td><td class="r num">${usadas[t.id]||0}</td><td><span class="pill c-${vc}">${vr}</span></td></tr>`; }).join('')
