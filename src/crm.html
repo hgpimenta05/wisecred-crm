@@ -228,6 +228,8 @@ th[draggable=true]{cursor:grab;user-select:none}th.dragsrc{opacity:.4}th.dropL{b
 .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:5px;cursor:pointer;font-size:13px}
 .card:hover{border-color:var(--accent)}
 .card .top{display:flex;justify-content:space-between;gap:6px}
+.card .cst .badge{font-size:10.5px;white-space:normal;text-align:left;line-height:1.25}.card .cval{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}.board.etapas .col{flex-basis:280px}
+.seg{display:inline-flex}.seg .btn{border-radius:0}.seg .btn:first-child{border-radius:8px 0 0 8px}.seg .btn:last-child{border-radius:0 8px 8px 0;margin-left:-1px}
 .card b{font-weight:600}
 .card select{font-size:12px;padding:4px 6px}
 .card.stale{border-left:3px solid var(--warn)}
@@ -413,7 +415,7 @@ i.leg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right
       <a href="#empresa" data-r="empresa"><svg viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20"/></svg><span>Empresa</span></a>
     </nav>
     <nav class="navlist navwa" id="navwa" aria-label="Menu do WhatsApp"></nav>
-    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.42</div></div>
+    <div class="navfoot"><div id="conn"><span class="dot local"></span>Conectando…</div><div>Versão 0.9.43</div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -1280,13 +1282,13 @@ function verProposta(id){
         <div><h3 style="margin-bottom:10px">Histórico de status</h3><div class="hlist">${hist.map(histCard).join('')}</div></div>`);
 }
 /* v0.8.4: status da proposta ao clicar no status (igual ao eCorban) */
-function verStatusProp(id, aba){ const p = S.propostas[id]; if(!p) return fecharDrawer(); aba = aba || 'st'; const c = S.clientes[p.clienteId] || {};
+function verStatusProp(id, aba, soCat){ const p = S.propostas[id]; if(!p) return fecharDrawer(); aba = aba || 'st'; const c = S.clientes[p.clienteId] || {};
   const hist = (p.historico||[]).slice().reverse(); const atual = stDe(p.status);
   const corpo = aba==='st' ? `
     <form class="statusbox" id="fStatusP" data-id="${h(id)}">
       <h3 style="margin:0 0 8px">Alterar status da proposta</h3>
       ${atual.bloquear ? `<div class="warnbox" style="margin-bottom:8px">O status atual (${h(p.status)}) é de bloqueio. Só mude se tiver certeza.</div>` : ''}
-      <label class="f">Status<select id="sp_novo" required>${opts(cad().status.map(x => x.nome), '', 'Selecione')}</select></label>
+      ${soCat ? `<p class="muted" style="margin:0 0 6px;font-size:12.5px">Escolha o status em “${h(ETAPAS_EST[soCat]||soCat)}”.</p>` : ''}<label class="f">Status<select id="sp_novo" required>${opts(cad().status.filter(x => !soCat || x.cat===soCat).map(x => x.nome), '', 'Selecione')}</select></label>
       <label class="f">Observações<textarea id="sp_obs" rows="3"></textarea></label>
       <div class="actions"><button class="btn pri" type="submit">Salvar status</button></div>
     </form>
@@ -1624,7 +1626,9 @@ const EST_KEY = 'crm-esteira-v1';
 function estCfg(){ let c = {}; try { c = JSON.parse(localStorage.getItem(EST_KEY)||'{}') || {}; } catch(e){}
   const nomes = cad().status.map(s => s.nome); const ordem = (Array.isArray(c.ordem) ? c.ordem : []).filter(n => nomes.includes(n));
   nomes.forEach((n, i) => { if(ordem.includes(n)) return; const ant = nomes.slice(0, i).reverse().find(x => ordem.includes(x)); ordem.splice(ant ? ordem.indexOf(ant)+1 : 0, 0, n); });
-  return {ordem, ocultos:(Array.isArray(c.ocultos) ? c.ocultos : []).filter(n => nomes.includes(n))}; }
+  return {ordem, ocultos:(Array.isArray(c.ocultos) ? c.ocultos : []).filter(n => nomes.includes(n)), modo: c.modo==='status' ? 'status' : 'etapa'}; }
+/* v0.9.43: esteira por etapas (como no Consig 360): uma coluna por etapa e o status dentro do cartão */
+const ETAPAS_EST = { andamento:'Em andamento', pendente:'Pendências', averbada:'Concluídas', paga:'Pagas', cancelada:'Canceladas' };
 function estSalvar(c){ try { localStorage.setItem(EST_KEY, JSON.stringify(c)); } catch(e){} render(); }
 function estMover(n, d, alvo){ const c = estCfg(); const o = c.ordem;
   if(alvo==null){ const vis = o.filter(x => !c.ocultos.includes(x)); const vi = vis.indexOf(n); alvo = vis[vi + (d>0 ? 1 : -1)]; if(alvo==null) return; }
@@ -1634,32 +1638,38 @@ function painelEsteira(ps){ const c = estCfg(); const C = cad(); const vis = c.o
     <span style="display:flex;gap:6px"><button class="btn sm" data-act="es-todos">Mostrar todos</button><button class="btn sm" data-act="es-padrao">Ordem padrão</button><button class="btn sm" data-act="es-painel">Fechar</button></span></div>
   <div class="colgrid">${c.ordem.map(n => { const on = !c.ocultos.includes(n); const i = vis.indexOf(n); const q = ps.filter(p => p.status===n).length;
     return `<div class="colitem"><label><input type="checkbox" data-esto="${h(n)}" ${on?'checked':''}> ${h(n)}${q ? ` <small class="muted num">(${q})</small>` : ''}</label>${on ? `<button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="-1" aria-label="Mover ${h(n)} para a esquerda" ${i===0?'disabled':''}>←</button><button class="iconbtn" data-act="es-mover" data-n="${h(n)}" data-d="1" aria-label="Mover ${h(n)} para a direita" ${i===vis.length-1?'disabled':''}>→</button>` : ''}</div>`; }).join('')}</div></div>`; }
+function cardEsteira(p, porEtapa){ const s = stDe(p.status) || {}; const d = diasDesde(p.statusEm||p.criadoEm); const parada = ['andamento','pendente'].includes(s.cat) && d>=DIAS_PARADA;
+  const parc = +p.valorParcela ? `${money(p.valorParcela)}${+p.prazo ? ` × ${+p.prazo}` : ''}` : '';
+  return `<article class="card ${parada?'stale':''}" data-act="ver-proposta" data-id="${h(p.id)}">
+    <div class="top"><b>${h(nomeCliente(p.clienteId))}</b><span class="muted num" style="font-size:12px" title="Dias neste status">${d}d</span></div>
+    ${porEtapa ? `<div class="cst">${badgeSt(p.status)}</div>` : ''}
+    <span class="muted">${h([p.banco, p.operacao].filter(Boolean).join(' · '))}</span>
+    <span class="cval"><b class="num">${money(p.valorFinanciado || p.valorLiberado)}</b>${parc ? `<small class="muted num">${parc}</small>` : ''}</span>
+    ${p.numProposta || p.vendedor ? `<small class="muted">${h([p.numProposta ? 'Nº ' + p.numProposta : '', p.vendedor].filter(Boolean).join(' · '))}</small>` : ''}
+  </article>`; }
 function vEsteira(){
-  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -60); const ec = estCfg();
+  const C = cad(); const e = S.est; const lim = somaDias(hoje(), -60); const ec = estCfg(); const porEtapa = ec.modo === 'etapa';
   const stCols = ec.ordem.filter(n => !ec.ocultos.includes(n)).map(n => C.status.find(s => s.nome===n)).filter(Boolean);
   const ps = propostasArr().filter(p => (!e.banco || p.banco===e.banco) && (!e.vend || p.vendedor===e.vend))
     .filter(p => ['andamento','pendente'].includes(catDe(p.status)) || ultMud(p).slice(0,10) >= lim);
+  const cols = porEtapa
+    ? Object.keys(ETAPAS_EST).map(k => ({ chave:'cat:' + k, nome:ETAPAS_EST[k], cls:(CATS[k]||CATS.andamento).cls, lista:ps.filter(p => catDe(p.status)===k && !ec.ocultos.includes(p.status)) }))
+    : stCols.map(s => ({ chave:s.nome, nome:s.nome, cls:(CATS[s.cat]||CATS.andamento).cls, lista:ps.filter(p => p.status===s.nome), arrastavel:true }));
   return `
-  <div class="head"><div><h1>Esteira de propostas</h1><p>Arraste o cartão para outra coluna para mudar o status (no celular, segure o cartão antes de arrastar). Clique para abrir a proposta. As em andamento aparecem sempre; as demais, só se tiveram movimentação nos últimos 60 dias.</p></div>
-    <div class="actions"><button class="btn${S.estPainel?' on':''}" data-act="es-painel">Colunas</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
+  <div class="head"><div><h1>Esteira de propostas</h1><p>${porEtapa ? 'Cada coluna é uma etapa e o status da proposta aparece dentro do cartão. Arraste o cartão para outra etapa para escolher o novo status.' : 'Arraste o cartão para outra coluna para mudar o status.'} No celular, segure o cartão antes de arrastar. Clique para abrir a proposta. As em andamento aparecem sempre; as demais, só se tiveram movimentação nos últimos 60 dias.</p></div>
+    <div class="actions"><span class="seg" role="group" aria-label="Colunas da esteira"><button class="btn${porEtapa?' on':''}" data-act="es-modo" data-v="etapa" aria-pressed="${porEtapa}">Por etapa</button><button class="btn${!porEtapa?' on':''}" data-act="es-modo" data-v="status" aria-pressed="${!porEtapa}">Por status</button></span><button class="btn${S.estPainel?' on':''}" data-act="es-painel">${porEtapa ? 'Status' : 'Colunas'}</button><button class="btn pri" data-act="nova-proposta">+ Nova proposta</button></div></div>
   ${S.estPainel ? painelEsteira(ps) : ''}
-  ${(() => { const q = ps.filter(p => ec.ocultos.includes(p.status)).length; return q ? `<div class="muted" style="font-size:12.5px">${q} ${plural(q,'proposta está','propostas estão')} em status ocultos. <button class="lnk" data-act="es-painel">Ver colunas</button></div>` : ''; })()}
+  ${(() => { const q = ps.filter(p => ec.ocultos.includes(p.status)).length; return q ? `<div class="muted" style="font-size:12.5px">${q} ${plural(q,'proposta está','propostas estão')} em status ocultos. <button class="lnk" data-act="es-painel">Ver ${porEtapa ? 'status' : 'colunas'}</button></div>` : ''; })()}
   <div class="filters">
     <select id="es_banco" data-e="banco" aria-label="Banco">${opts([...new Set(propostasArr().map(p=>p.banco).filter(Boolean))].sort(), e.banco, 'Todos os bancos')}</select>
     <select id="es_vend" data-e="vend" aria-label="Vendedor">${opts(C.vendedores, e.vend, 'Todos os vendedores')}</select>
     <select data-e="ord" aria-label="Ordenar cartões">${[['tempo','Ordenar por tempo no status'],['valor','Ordenar por valor financiado'],['cliente','Ordenar por cliente'],['data','Ordenar por data de cadastro']].map(([k,r]) => `<option value="${k}"${k===(e.ord||'tempo')?' selected':''}>${r}</option>`).join('')}</select>
     <button class="btn sm" data-act="es-dir" title="Inverter a ordem">${(e.dir||1)>0 ? '▲ Crescente' : '▼ Decrescente'}</button>
   </div>
-  <div class="board">${stCols.map(s => { const cs = ps.filter(p => p.status===s.nome).sort(ordEsteira); const cls = (CATS[s.cat]||CATS.andamento).cls;
-    const tot = cs.reduce((a,p)=>a+(+p.valorFinanciado||0),0);
-    return `<section class="col" data-status="${h(s.nome)}"><header draggable="true" data-escol="${h(s.nome)}" title="Arraste para mudar a posição da coluna"><h3><span class="pill c-${cls}">${h(s.nome)}</span></h3><span class="muted num" style="font-size:12px">${cs.length}</span></header>
+  <div class="board${porEtapa?' etapas':''}">${cols.map(c => { const cs = c.lista.slice().sort(ordEsteira); const tot = cs.reduce((a,p)=>a+(+p.valorFinanciado||0),0);
+    return `<section class="col" data-status="${h(c.chave)}"><header${c.arrastavel ? ` draggable="true" data-escol="${h(c.nome)}" title="Arraste para mudar a posição da coluna"` : ''}><h3><span class="pill c-${c.cls}">${h(c.nome)}</span></h3><span class="muted num" style="font-size:12px">${cs.length}</span></header>
       ${cs.length ? `<div class="muted num" style="font-size:12px;padding-inline:2px">${money(tot)}</div>` : ''}
-      <div class="cards">${cs.map(p => { const d = diasDesde(p.statusEm||p.criadoEm); const parada = ['andamento','pendente'].includes(s.cat) && d>=DIAS_PARADA;
-        return `<article class="card ${parada?'stale':''}" data-act="ver-proposta" data-id="${h(p.id)}">
-          <div class="top"><b>${h(nomeCliente(p.clienteId))}</b><span class="muted num" style="font-size:12px">${d}d</span></div>
-          <span class="muted">${h(p.banco)} · ${h(p.operacao)}</span>
-          <span class="num">${money(p.valorFinanciado)}</span>
-        </article>`; }).join('') || '<div class="muted" style="font-size:12px;padding:6px 2px">Vazio</div>'}</div></section>`; }).join('')}</div>`;
+      <div class="cards">${cs.map(p => cardEsteira(p, porEtapa)).join('') || '<div class="muted" style="font-size:12px;padding:6px 2px">Vazio</div>'}</div></section>`; }).join('')}</div>`;
 }
 
 let escolArr = null;
@@ -1980,6 +1990,9 @@ function encerrarArraste(soltou){ const a = arraste; arraste = null; if(!a) retu
   a.ghost.remove(); a.card.classList.remove('saindo'); document.body.classList.remove('arrastando'); if(a.col) a.col.classList.remove('over');
   const novo = soltou && a.col ? a.col.dataset.status : null;
   if(renderPendente){ renderPendente = false; render(); }
+  if(novo && novo.startsWith('cat:') && S.propostas[a.id]){ const cat = novo.slice(4); if(catDe(S.propostas[a.id].status) === cat) return;
+    const ec = estCfg(); const op = cad().status.filter(x => x.cat===cat && !ec.ocultos.includes(x.nome));
+    if(op.length === 1) mudarStatus(a.id, op[0].nome, 'Movida pela esteira'); else verStatusProp(a.id, 'st', cat); return; }
   if(novo && S.propostas[a.id] && novo !== S.propostas[a.id].status) mudarStatus(a.id, novo, 'Movida pela esteira'); }
 document.addEventListener('pointerdown', ev => {
   const card = ev.target.closest('.board .card[data-id]'); if(!card || (ev.pointerType==='mouse' && ev.button!==0)) return;
@@ -3266,6 +3279,7 @@ document.addEventListener('click', async ev => {
     case 'sel-bordero': selBordero(); break;
     case 'sel-excluir': if(S.armado==='selx') selExcluir(); else { S.armado = 'selx'; render(); } break;
     case 'es-dir': S.est.dir = -(S.est.dir||1); render(); break;
+    case 'es-modo': { const c = estCfg(); c.modo = el.dataset.v==='status' ? 'status' : 'etapa'; estSalvar(c); break; }
     case 'ft-limpar': S.ft = {q:'',banco:'',conv:'',prom:'',oper:'',prazo:'',st:'',dref:'cad',de:'',ate:''}; render(); break;
     case 'fp-cli': S.fp.cli = id; S.fp.q = ''; S.fpOpc = null; S.fpTxt = null; render(); break;
     case 'fp-cli-limpar': S.fp.cli = ''; S.fp.q = ''; S.fpTxt = null; render(); break;
